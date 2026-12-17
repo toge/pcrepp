@@ -133,6 +133,91 @@ TEST_CASE("Zero-width matches", "[zero_width]") {
         CHECK(split_parts[1] == "b");
     }
 
+    SECTION("UTF-8 zero-width iteration advances by codepoint boundaries") {
+        auto ctx_res = pcrepp::context<>::create(R"((?=))", PCRE2_UTF);
+        REQUIRE(ctx_res.has_value());
+        auto const& ctx = *ctx_res;
+
+        auto const target = "あいう"sv; // 3 codepoints, 9 bytes
+        auto results = ctx.find_all(target);
+        std::vector<size_t> starts;
+        for (auto const& mr : results) {
+            starts.push_back(mr.start_pos());
+        }
+        REQUIRE(results.error().empty());
+        CHECK(starts == std::vector<size_t>({0uz, 3uz, 6uz, 9uz}));
+    }
+
+    SECTION("UTF-8 empty pattern split keeps codepoints intact") {
+        auto ctx_res = pcrepp::context<>::create(R"()", PCRE2_UTF);
+        REQUIRE(ctx_res.has_value());
+        auto const& ctx = *ctx_res;
+
+        auto const target = "あい"sv;
+        auto parts = ctx.split(target);
+        REQUIRE(parts.has_value());
+        REQUIRE(parts->size() == 4);
+        CHECK((*parts)[0] == "");
+        CHECK((*parts)[1] == "あ");
+        CHECK((*parts)[2] == "い");
+        CHECK((*parts)[3] == "");
+    }
+
+    SECTION("UTF-8 zero-width callback replace advances by codepoint boundaries") {
+        auto ctx_res = pcrepp::context<>::create(R"((?=))", PCRE2_UTF);
+        REQUIRE(ctx_res.has_value());
+        auto const& ctx = *ctx_res;
+
+        auto replaced = ctx.replace("あいう"sv, [](pcrepp::match_result const&) -> std::string {
+            return "|";
+        });
+        REQUIRE(replaced.has_value());
+        CHECK(*replaced == "|あ|い|う|");
+    }
+
+    SECTION("UTF-8 a* zero-width iteration does not split codepoints") {
+        auto ctx_res = pcrepp::context<>::create(R"(a*)", PCRE2_UTF);
+        REQUIRE(ctx_res.has_value());
+        auto const& ctx = *ctx_res;
+
+        auto const target = "あaい"sv; // bytes: 3 + 1 + 3
+        auto results = ctx.find_all(target);
+        std::vector<size_t> starts;
+        std::vector<std::string_view> values;
+        for (auto const& mr : results) {
+            starts.push_back(mr.start_pos());
+            values.push_back(mr[0]);
+            if (starts.size() > 10) {
+                break;
+            }
+        }
+        REQUIRE(results.error().empty());
+        CHECK(starts == std::vector<size_t>({0uz, 3uz, 4uz, 7uz}));
+        CHECK(values == std::vector<std::string_view>({"", "a", "", ""}));
+    }
+
+    SECTION("UTF-8 zero-width works with non-JIT context too") {
+        auto ctx_res = pcrepp::context<false>::create(R"((?=))", PCRE2_UTF);
+        REQUIRE(ctx_res.has_value());
+        auto const& ctx = *ctx_res;
+
+        auto const target = "あい"sv;
+        auto results = ctx.find_all(target);
+        std::vector<size_t> starts;
+        for (auto const& mr : results) {
+            starts.push_back(mr.start_pos());
+        }
+        REQUIRE(results.error().empty());
+        CHECK(starts == std::vector<size_t>({0uz, 3uz, 6uz}));
+    }
+
+    SECTION("UTF-8 NTTP fast replace advances by codepoint boundaries") {
+        // パターンに非ASCIIを含めることで auto_utf_options が PCRE2_UTF を付与する
+        auto replaced = pcrepp::replace<R"((?=あ?))", R"(|)">("あいう"sv);
+        REQUIRE(replaced.has_value());
+        CHECK(*replaced == "|あ|い|う|");
+    }
+
     SECTION("lookahead finds no duplicate zero-width matches at non-start positions") {
         auto ctx_res = pcrepp::context<>::create(R"((?=a))");
         REQUIRE(ctx_res.has_value());
