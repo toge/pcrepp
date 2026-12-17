@@ -745,13 +745,30 @@ TEST_CASE("review: split surfaces late and initial iteration errors", "[split][i
   }
 
   SECTION("NTTP split_view yields unexpected on compile failure") {
+    auto const split_result = pcrepp::split<"(">("a,b");
+    REQUIRE_FALSE(split_result.has_value());
+
     auto seen = std::vector<std::expected<std::string_view, std::string>>{};
     for (auto const& token : pcrepp::split_view<"(">("a,b")) {
       seen.push_back(token);
     }
     REQUIRE(seen.size() == 1uz);
-    CHECK_FALSE(seen[0].has_value());
-    CHECK_FALSE(seen[0].error().empty());
+    REQUIRE_FALSE(seen[0].has_value());
+    CHECK(seen[0].error() == split_result.error());
+  }
+
+  SECTION("nttp_regex::split_view yields unexpected on compile failure") {
+    auto const re           = pcrepp::compile<"(">();
+    auto const split_result = re.split("a,b");
+    REQUIRE_FALSE(split_result.has_value());
+
+    auto seen = std::vector<std::expected<std::string_view, std::string>>{};
+    for (auto const& token : re.split_view("a,b")) {
+      seen.push_back(token);
+    }
+    REQUIRE(seen.size() == 1uz);
+    REQUIRE_FALSE(seen[0].has_value());
+    CHECK(seen[0].error() == split_result.error());
   }
 #endif
 }
