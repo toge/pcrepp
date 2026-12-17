@@ -2574,8 +2574,8 @@ struct nttp_regex {
    * @param target 検索対象の文字列
    * @param option マッチオプション
    * @param start 検索開始バイト位置
-   * @return std::vector<detail::nttp_match_tuple_t<nttp_group_count_v<Pattern>>>
-   * @note find_all は戻り値が [whole, g1, ...]（N+1 要素）
+   * @return std::expected<match_range<UseJIT, PCRE2_JIT_COMPLETE>, std::string> マッチ結果 range またはエラーメッセージ
+   * @note `*result` を反復すると各要素は `match_result`（`get(index|name)` で参照）
    */
   auto find_all(std::string_view const target, unsigned int const option = 0, size_t const start = 0uz) const noexcept { return pcrepp::find_all<Pattern, UseJIT>(target, option, start); }
 

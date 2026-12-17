@@ -83,24 +83,27 @@ if (auto r = pcrepp::find<R"((\w+):(\d+))">("age:30"); r && *r) {
 ```
 
 - **戻り値**: `std::expected<nttp_match_result<Pattern, ...>, std::string>`
-- **要素順序**:
-  - `find<Pattern>`: `[matched, whole, g1, ...]`（N+2 要素）
-  - `find_all<Pattern>`: `[whole, g1, ...]`（N+1 要素）
+- **要素順序**: `find<Pattern>` は `[matched, whole, g1, ...]`（N+2 要素）
 - **名前付き取得**: `result.get<"name">()`
-- **エラー時**: `expected::error()` で取得（`find_unchecked` は throw 版）
-#### `find_all<Pattern>(target, option = 0)`
+- **エラー時**: `expected::error()` で取得（`find_unchecked` も `expected` を返す）
 
-すべてのマッチを取得します。戻り値は遅延評価の view で、各要素はタプル `[whole, g1, g2, ...]` です。
+#### `find_all<Pattern>(target, option = 0, start = 0)`
+
+すべてのマッチを取得します。戻り値は `std::expected<match_range, std::string>` で、`*all` は `match_result` を遅延列挙する range です（各 `match_result` は `get(index|name)` で参照）。
 
 ```cpp
-auto all = pcrepp::find_all<R"((?<key>\w+):(?<value>\d+))">("age:30 height:180", 0);
-for (auto const& [whole, key, value] : all) {
-  std::cout << "Key: " << key << ", Value: " << value << "\n";
+auto all = pcrepp::find_all<R"((?<key>\w+):(?<value>\d+))">("age:30 height:180");
+if (!all) {
+  // コンパイル/実行時エラー: all.error()
+  return;
+}
+for (auto const& mr : *all) {
+  std::cout << "Key: " << mr.get("key") << ", Value: " << mr.get("value") << "\n";
 }
 ```
 
-- **戻り値**: 各要素が `[whole, g1, ...]`（N+1 要素）のタプルである遅延 view
-- **エラー時**: `std::runtime_error` を送出（パターンが無効な場合）
+- **戻り値**: `std::expected<match_range, std::string>`（`match_range` は `match_result` の view）
+- **エラー時**: コンパイル/初期化エラーは `expected` で返る。反復中のマッチエラーは range が false になり `range.error()` で取得できる（`context::find_all` と同じ契約）
 
 #### `compile<Pattern>() / "..."_re`
 
@@ -207,9 +210,10 @@ auto main() -> int {
   auto const all = pcrepp::find_all<R"((\w+):(\d+))">(target);
 
   std::cout << "--- NTTP find_all ---\n";
-  // find_all の構造化束縛は [whole, g1, g2, ...] (matched を含まない)
-  for (auto const& [whole, key, value] : all) {
-    std::cout << "Key: " << key << ", Value: " << value << "\n";
+  if (all) {
+    for (auto const& mr : *all) {
+      std::cout << "Key: " << mr.get(1) << ", Value: " << mr.get(2) << "\n";
+    }
   }
 
   // NTTP 版の find で最初のマッチを取得
