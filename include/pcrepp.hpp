@@ -1836,9 +1836,9 @@ struct context {
   }
 
   /**
-   * @brief ラムダ式を用いた動的置換
+   * @brief ラムダ式を用いた動的置換（互換エイリアス）
    *
-   * `replace(target, callback)` に委譲する。
+   * `replace(target, callback)` に委譲する。戻り値は `replace()` と同じく `std::expected`。
    *
    * @param target 対象文字列
    * @param callback マッチ結果を受け取り置換後の文字列を返す関数
@@ -2263,9 +2263,9 @@ auto find(std::string_view const target, size_t const start = 0uz, unsigned int 
 }
 
 /**
- * @brief NTTP 版 find
+ * @brief NTTP 版 find（互換エイリアス）
  *
- * `find<Pattern>()` に委譲する。
+ * `find<Pattern>()` に委譲する。戻り値は `find()` と同じく `std::expected`。
  */
 template <fixed_string Pattern, bool UseJIT = true>
 auto find_unchecked(std::string_view const target, size_t const start = 0uz, unsigned int const option = 0) -> std::expected<nttp_find_result_t<Pattern, UseJIT>, std::string> {
@@ -2322,9 +2322,9 @@ auto replace(std::string_view const target, F&& callback) -> std::expected<std::
 }
 
 /**
- * @brief NTTP 版 replace
+ * @brief NTTP 版 replace（互換エイリアス）
  *
- * `replace<Pattern>()` に委譲する。
+ * `replace<Pattern>()` に委譲する。戻り値は `replace()` と同じく `std::expected`。
  */
 template <fixed_string Pattern, bool UseJIT = true>
 auto replace_unchecked(std::string_view const target, std::string_view const replacement, unsigned int const option = PCRE2_SUBSTITUTE_GLOBAL) -> std::expected<std::string, std::string> {
@@ -2332,9 +2332,9 @@ auto replace_unchecked(std::string_view const target, std::string_view const rep
 }
 
 /**
- * @brief NTTP 版 callback replace
+ * @brief NTTP 版 callback replace（互換エイリアス）
  *
- * `replace<Pattern>()` に委譲する。
+ * `replace<Pattern>()` に委譲する。戻り値は `replace()` と同じく `std::expected`。
  */
 template <fixed_string Pattern, bool UseJIT = true, typename F>
   requires std::invocable<F, match_result const&>
@@ -2486,9 +2486,9 @@ auto replace(std::string_view const target, unsigned int const option = PCRE2_SU
 }
 
 /**
- * @brief NTTP 版高速 replace
+ * @brief NTTP 版高速 replace（互換エイリアス）
  *
- * `replace<Pattern, Replacement>()` に委譲する。
+ * `replace<Pattern, Replacement>()` に委譲する。戻り値は `replace()` と同じく `std::expected`。
  */
 template <fixed_string Pattern, fixed_string Replacement, bool UseJIT = true>
 auto replace_unchecked(std::string_view const target, unsigned int const option = PCRE2_SUBSTITUTE_GLOBAL) -> std::expected<std::string, std::string> {
