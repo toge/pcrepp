@@ -1960,7 +1960,7 @@ struct nttp_match_result {
 };
 
 /**
- * @brief NTTP 版 find/find_all の戻り値型エイリアス
+ * @brief NTTP 版 find の戻り値型エイリアス
  */
 template <fixed_string Pattern, bool UseJIT = true>
 using nttp_find_result_t = nttp_match_result<Pattern, UseJIT>;
@@ -2237,8 +2237,6 @@ auto get(nttp_match_result<Pattern, UseJIT> const& result) noexcept {
  *
  * 与えられたパターンで最初のマッチを検索し、結果を expected で返します。
  * パターンコンパイルやマッチ実行で失敗した場合は std::unexpected を返します。
- *
- * @see find_unchecked 例外版
  */
 template <fixed_string Pattern, bool UseJIT = true>
 auto find(std::string_view const target, size_t const start = 0uz, unsigned int const option = 0) -> std::expected<nttp_find_result_t<Pattern, UseJIT>, std::string> {
@@ -2277,7 +2275,8 @@ auto find_unchecked(std::string_view const target, size_t const start = 0uz, uns
 /**
  * @brief NTTP 版 find_all：正規表現をテンプレート引数で指定する全マッチ検索
  *
- * コンパイル失敗時は `std::unexpected` を返す（ランタイム例外なし）。
+ * @return `std::expected<match_range<UseJIT, PCRE2_JIT_COMPLETE>, std::string>`。`*result` を反復すると各要素は `match_result`（`get(index|name)` で参照）。
+ * @note コンパイル/初期化エラーは `std::unexpected` を返す。反復中のマッチエラーは range が false になり `range.error()` で取得する。
  */
 template <fixed_string Pattern, bool UseJIT = true>
 auto find_all(std::string_view const target, unsigned int const option = 0, size_t const start = 0uz)

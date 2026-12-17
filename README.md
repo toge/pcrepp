@@ -60,7 +60,7 @@ target_link_libraries(your_target PRIVATE pcrepp::pcrepp)
 ### `pcrepp::find<"..."> / pcrepp::find_all<"...">` (NTTP API)
 
 
-正規表現をテンプレート引数（NTTP: Non-Type Template Parameter）で直接指定するヘルパー関数です。`find` は `std::expected` を返します。
+正規表現をテンプレート引数（NTTP: Non-Type Template Parameter）で直接指定するヘルパー関数です。`find` / `find_all` は `std::expected` を返します。
 
 #### `find<Pattern>(target, start = 0, option = 0)`
 
@@ -94,7 +94,7 @@ if (auto r = pcrepp::find<R"((\w+):(\d+))">("age:30"); r && *r) {
 ```cpp
 auto all = pcrepp::find_all<R"((?<key>\w+):(?<value>\d+))">("age:30 height:180");
 if (!all) {
-  // コンパイル/実行時エラー: all.error()
+  // コンパイル/初期化エラー: all.error()
   return;
 }
 for (auto const& mr : *all) {
@@ -110,16 +110,17 @@ for (auto const& mr : *all) {
 `nttp_regex<Pattern>` オブジェクトを生成し、以下を利用できます。
 
 - **`re.find(target, start, option)`**
-- **`re.find_all(target, option)`**
+- **`re.find_all(target, option, start)`**
 - **`re.match(target, option)`** (`std::expected<bool, std::string>`)
 - **`re.replace(target, replacement, option)`** / **`re.replace(target, callback)`**
 - **`re.split(target, option)`** (`std::expected<std::vector<std::string_view>, std::string>`)
 - 置換オプションには PCRE2 定数を直接使用（`PCRE2_SUBSTITUTE_GLOBAL`, `PCRE2_SUBSTITUTE_EXTENDED` など）
+
 #### 利点
 
-- **構造化束縛しやすい**: `auto [matched, ...] = find<...>(...)` のように直接展開可能
-- **型安全**: タプル型がコンパイル時に確定するため、IDE 補完やコンパイラチェックが効きやすい
-- **簡潔**: `context` や `std::expected` の分岐処理を省いて使える
+- **構造化束縛しやすい**: `find` は tuple-like なので `auto [matched, whole, ...] = *r;` のように展開できる
+- **型安全**: NTTP `find` のタプル型はコンパイル時に確定するため、IDE 補完やコンパイラチェックが効きやすい
+- **簡潔**: パターンをコンパイル時に固定でき、NTTP API を `expected` ベースで統一的に扱える
 
 ### `pcrepp::match_result`
 個別のマッチング結果を保持するクラスです。
