@@ -53,7 +53,9 @@ if (!r) { /* error */ return; }
 bool matched = *r;
 ```
 
-### 5. `match_result::operator[](int)` の負値が `std::out_of_range` を投げるよう変更
+### 5. `match_result::operator[](int)` の負値は空文字列を返す
+
+負のインデックスは範囲外として扱われ、`get()` と同様に空の `std::string_view` を返します（例外は投げません）。
 
 ### 6. `context::match()` が終端位置手動検証に変更（JIT + PCRE2_ENDANCHORED 非互換対処）
 
