@@ -650,6 +650,28 @@ TEST_CASE("review: split surfaces late and initial iteration errors", "[split][i
     CHECK_FALSE(seen[0].has_value());
   }
 #endif
+
+  SECTION("NTTP split propagates late match limit error") {
+    auto const input        = "z " + std::string(24uz, 'x');
+    auto const split_result = pcrepp::split<R"((*LIMIT_MATCH=10)z|(x+x+)+y)">(input);
+    REQUIRE_FALSE(split_result.has_value());
+    CHECK(split_result.error().find("code " + std::to_string(PCRE2_ERROR_MATCHLIMIT)) != std::string_view::npos);
+  }
+
+#if PCREPP_HAS_GENERATOR
+  SECTION("NTTP split_view propagates late match limit error") {
+    auto const input = "z " + std::string(24uz, 'x');
+    auto       seen  = std::vector<std::expected<std::string_view, std::string>>{};
+    for (auto const& token : pcrepp::split_view<R"((*LIMIT_MATCH=10)z|(x+x+)+y)">(input)) {
+      seen.push_back(token);
+    }
+    REQUIRE(seen.size() >= 2uz);
+    CHECK(seen[0].has_value());
+    CHECK(*seen[0] == "");
+    CHECK_FALSE(seen.back().has_value());
+    CHECK(seen.back().error().find("code " + std::to_string(PCRE2_ERROR_MATCHLIMIT)) != std::string_view::npos);
+  }
+#endif
 }
 
 TEST_CASE("review: custom JIT flags propagate through find_all range", "[review][jitflags]") {
