@@ -21,11 +21,7 @@ auto [matched, whole, key] = *r;
 if (!matched) return;
 ```
 
-**または throw 版 (旧コードに近い形):**
-```cpp
-auto [matched, whole, key] = pcrepp::find_unchecked<R"((\w+))">("hello");
-if (!matched) return;
-```
+> `pcrepp::find_unchecked<...>()` も同じく `std::expected` を返します（`find` への互換エイリアス）。
 
 ### 3. `context::replace(target, callback)` が `expected` を返すよう変更
 
@@ -39,9 +35,9 @@ std::string result = ctx.replace(target, [](auto& m){ return "..."; });
 auto r = ctx.replace(target, [](auto const& m){ return "..."; });
 if (!r) { /* error */ return; }
 std::string result = *r;
-// または
-std::string result = ctx.replace_unchecked(target, [](auto const& m){ return "..."; });
 ```
+
+> `replace_unchecked(...)`（context メンバ / NTTP フリー関数）も同じく `std::expected` を返します。`unchecked` は旧来の互換名で、例外を投げる版ではありません。
 
 ### 4. `nttp_regex::match()` が `expected` を返すよう変更
 
