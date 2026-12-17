@@ -2017,7 +2017,10 @@ namespace detail {
   }
 
   /**
-   * @brief NTTP コンパイル済み context をキャッシュから取得する（expected 版）
+   * @brief NTTP コンパイル済み context をキャッシュから取得する
+   *
+   * コンパイル失敗時は `std::unexpected` を返す（ランタイム例外なし）。
+   * `get_nttp_context` は同じ実装への互換エイリアス。
    */
   template <fixed_string Pattern, bool UseJIT = true>
   inline auto try_get_nttp_context() noexcept -> std::expected<context<UseJIT> const*, std::string> {
@@ -2028,11 +2031,7 @@ namespace detail {
     return &(*ctx_res);
   }
 
-  /**
-   * @brief NTTP コンパイル済み context をキャッシュから取得する
-   *
-   * コンパイル失敗時は `std::unexpected` を返す（ランタイム例外なし）。
-   */
+  /// @copydoc try_get_nttp_context
   template <fixed_string Pattern, bool UseJIT = true>
   inline auto get_nttp_context() noexcept -> std::expected<context<UseJIT> const*, std::string> {
     return try_get_nttp_context<Pattern, UseJIT>();

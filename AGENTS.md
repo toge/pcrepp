@@ -1,17 +1,17 @@
 # AGENTS.md
 
-`pcrepp` は PCRE2 を C++20/23/26 で扱うための **ヘッダーオンリー** ラッパライブラリです。実装は `include/pcrepp.hpp` の 1 ファイルにすべて収まっています。
+`pcrepp` は PCRE2 を C++23 で扱うための **ヘッダーオンリー** ラッパライブラリです。実装は `include/pcrepp.hpp` の 1 ファイルにすべて収まっています。
 
 ## エントリポイント
 
-- ライブラリ本体: `include/pcrepp.hpp` (約 2300 行、Doxygen 日本語コメント)
+- ライブラリ本体: `include/pcrepp.hpp` (単一ヘッダ、Doxygen 日本語コメント)
 - 公開 CMake ターゲット: `pcrepp::pcrepp` (INTERFACE ライブラリ)
 - 依存: `PCRE2::8BIT`, `FastFloat::fast_float` (必須)、`frozenchars::frozenchars` (任意、NTTP 連携のため)。`ctre` は **ベンチマーク時のみ任意** (`WITH_CTRE=ON` かつ `PCREPP_BUILD_BENCHMARKS=ON`)。
 - ランタイム PCRE2 シンボル定義: `PCRE2_CODE_UNIT_WIDTH 8`
 
 ## 主要 API
 
-- `pcrepp::context<UseJIT = true>`: コンパイル済み正規表現。`create()` は `std::expected<context, std::string>`、コンストラクタは失敗時に `std::runtime_error`。
+- `pcrepp::context<UseJIT = true>`: コンパイル済み正規表現。`create()` は `std::expected<context, std::string>`、コンストラクタは失敗時に `std::abort()` する（例外なし）。
 - `pcrepp::match_result`: キャプチャ取得。`get<T>(index_or_name)` で `std::string_view` / `std::string` / 整数 / `float` / `double` を取得。数値変換失敗は `T{}` を返す。`try_get<T>()` は `std::optional<T>`。
 - NTTP 版: `pcrepp::find<"...">`, `pcrepp::find_all<"...">(target, option, start)`, `pcrepp::match<"...">(target)` (完全一致), `pcrepp::replace<"...">(target, replacement[, option])` / `replace<"...">(target, callback)`, `pcrepp::split<"...">`, `pcrepp::split_view<"...">` (要 `<generator>`), `pcrepp::compile<"...">()`, `R"(...)"_re` リテラル。`find` の戻り値は tuple-like で構造化束縛可。`replace` / `replace_unchecked` フリー関数はパターンを `get_nttp_context` キャッシュに委譲する (nttp_regex::replace と同じ経路)。パターン情報クエリ (`capture_count` 等) は `pcrepp::compile_utf<Pattern>()` で取得した context 経由で利用する。
 - NTTP 高速 replace: `pcrepp::replace<Pattern, Replacement>(target)` / `pcrepp::replace_unchecked<Pattern, Replacement>(target)` (両方をテンプレート引数に取る 2 引数版)。置換文字列を constexpr トークン化 (`detail::for_each_nttp_repl_token` / `detail::nttp_repl_scan`) して pcre2_substitute を介さず ovector 直接 emit するため約 -40% 高速。対応構文は `$$` / `$n` / `${n}` / `${name}` / `$name` のみ。対応外構文・範囲外参照・未知名前は既存ランタイム経路へ自動フォールバックし PCRE2 と同一のエラー挙動を維持する。未マッチグループ参照は PCRE2 デフォルト同様エラー (`PCRE2_SUBSTITUTE_UNSET_EMPTY` 非対応)。テストは `[nttp_replace][fast]` タグ。
@@ -61,8 +61,7 @@ cd build && ctest -V            # = ./test.sh
 ## コーディング規約
 
 - `.clang-format`: LLVM ベース、**インデント 2 スペース・最大幅 200・左寄せポインタ (`int* p`)**、連続宣言/代入を揃える、`BreakBeforeBraces: Attach`。
-- `.clang-tidy`: `cppcoreguidelines-*` / `bugprone-*` / `modernize-*` / `performance-*` を有効。識別子は **lower_case (変数・メンバ・関数 camelBack・定数 upper_case)** を強制 (`readability-identifier-naming`)。
-  - clang-tidy 22 以降は値名を `UPPER_CASE` と表記する必要がある (旧 `upper_case` は無効値で警告のみ出力され、実質的に規約が効かない)。
+- `.clang-tidy`: `cppcoreguidelines-*` / `bugprone-*` / `modernize-*` / `performance-*` を有効。識別子は **lower_case**（変数・メンバ・関数・定数/constexpr）を基本に強制 (`readability-identifier-naming`)。既存の公開定数（`no_utf_check` / `use_tls` など）と整合させる。
 - 言語機能: C++20 concept、`std::expected`、`std::ranges`、`std::format` を常用。
 - コメント: **Doxygen 形式で日本語**。内部状態や分岐意図を 1〜数行で記述する流儀。新規 API 追加時はこのスタイルに揃える。
 - ヘッダオンリーの都合で `inline` テンプレートメンバ関数のみ `.hpp` 末尾に定義が置かれている (例: `match_result::match_result(context const&)`)。

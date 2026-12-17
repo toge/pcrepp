@@ -41,10 +41,12 @@ CheckOptions:
     value:           lower_case
   - key:             readability-identifier-naming.UnionCase
     value:           lower_case
+  # 定数/constexpr も lower_case を基本とする（no_utf_check/use_tls 等の既存 API 名と整合）。
+  # 必要に応じて UPPER_CASE 例外を導入する場合はコードと同時に見直す。
   - key:             readability-identifier-naming.ConstantCase
-    value:           UPPER_CASE
+    value:           lower_case
   - key:             readability-identifier-naming.ConstexprVariableCase
-    value:           UPPER_CASE
+    value:           lower_case
   - key:             readability-identifier-naming.IgnoreMainLikeFunctions
     value:           1
   - key:             readability-identifier-naming.VariableCase
