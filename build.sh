@@ -1,4 +1,6 @@
 #! /bin/sh
+# ローカル開発用の補助スクリプト（CI の再現用エントリポイントではありません）。
+# vcpkg パスや triplet は環境に合わせて調整してください。
 
 BUILD_DIR=build
 if [ $# -ne 0 ] && [ "$1" = "static" ]; then
