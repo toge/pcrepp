@@ -743,6 +743,16 @@ TEST_CASE("review: split surfaces late and initial iteration errors", "[split][i
     CHECK_FALSE(seen.back().has_value());
     CHECK(seen.back().error().find("code " + std::to_string(PCRE2_ERROR_MATCHLIMIT)) != std::string_view::npos);
   }
+
+  SECTION("NTTP split_view yields unexpected on compile failure") {
+    auto seen = std::vector<std::expected<std::string_view, std::string>>{};
+    for (auto const& token : pcrepp::split_view<"(">("a,b")) {
+      seen.push_back(token);
+    }
+    REQUIRE(seen.size() == 1uz);
+    CHECK_FALSE(seen[0].has_value());
+    CHECK_FALSE(seen[0].error().empty());
+  }
 #endif
 }
 
