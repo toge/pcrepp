@@ -351,6 +351,76 @@ TEST_CASE("review: replacement receives active matching limits", "[review][jit][
   verify_heap_error_class.template operator()<true>("(*LIMIT_HEAP=20)(x+x+)+y", heap_input);
 }
 
+TEST_CASE("issue #4: string replace and callback replace apply match limits consistently", "[replace][limits][issue4]") {
+  SECTION("match_limit") {
+    auto ctx = pcrepp::context<>::create(R"(z|(x+x+)+y)").value();
+    ctx.set_match_limit(10u);
+    auto const input = "z " + std::string(24uz, 'x');
+
+    auto const string_result = ctx.replace(input, "R");
+    auto const callback_result = ctx.replace(input, [](pcrepp::match_result const&) -> std::string { return "R"; });
+
+    REQUIRE_FALSE(string_result.has_value());
+    REQUIRE_FALSE(callback_result.has_value());
+    CHECK(string_result.error().find("code " + std::to_string(PCRE2_ERROR_MATCHLIMIT)) != std::string_view::npos);
+    CHECK(callback_result.error().find("code " + std::to_string(PCRE2_ERROR_MATCHLIMIT)) != std::string_view::npos);
+  }
+
+  SECTION("depth_limit") {
+    auto ctx = pcrepp::context<false>::create("(*NO_START_OPT)(a+)+b").value();
+    ctx.set_depth_limit(10u);
+    auto const input = std::string(20uz, 'a') + 'c';
+
+    auto const string_result = ctx.replace(input, "R");
+    auto const callback_result = ctx.replace(input, [](pcrepp::match_result const&) -> std::string { return "R"; });
+
+    REQUIRE_FALSE(string_result.has_value());
+    REQUIRE_FALSE(callback_result.has_value());
+    CHECK(string_result.error().find("code " + std::to_string(PCRE2_ERROR_DEPTHLIMIT)) != std::string_view::npos);
+    CHECK(callback_result.error().find("code " + std::to_string(PCRE2_ERROR_DEPTHLIMIT)) != std::string_view::npos);
+  }
+
+  SECTION("heap_limit") {
+    auto ctx = pcrepp::context<false>::create("(x+x+)+y").value();
+    ctx.set_heap_limit(20u);
+    auto const input = std::string(26uz, 'x') + " y";
+
+    auto const string_result = ctx.replace(input, "R");
+    auto const callback_result = ctx.replace(input, [](pcrepp::match_result const&) -> std::string { return "R"; });
+
+    REQUIRE_FALSE(string_result.has_value());
+    REQUIRE_FALSE(callback_result.has_value());
+    // PCRE2 は状況により HEAPLIMIT / MATCHLIMIT のいずれかを返し得るが、
+    // string replace と callback replace が同じエラーコードで失敗することを確認する。
+    auto extract_code = [](std::string_view const message) -> std::string {
+      auto const prefix = message.find("code ");
+      REQUIRE(prefix != std::string_view::npos);
+      auto pos = prefix + 5uz;
+      if (pos < message.size() && message[pos] == '-') {
+        ++pos;
+      }
+      while (pos < message.size() && message[pos] >= '0' && message[pos] <= '9') {
+        ++pos;
+      }
+      return std::string{message.substr(prefix, pos - prefix)};
+    };
+    CHECK(extract_code(string_result.error()) == extract_code(callback_result.error()));
+  }
+
+  SECTION("offset_limit") {
+    auto ctx = pcrepp::context<false>::create(R"(\d+)", PCRE2_USE_OFFSET_LIMIT).value();
+    ctx.set_offset_limit(3uz);
+
+    auto const string_result = ctx.replace("abc 123 456", "X");
+    auto const callback_result = ctx.replace("abc 123 456", [](pcrepp::match_result const&) -> std::string { return "X"; });
+
+    REQUIRE(string_result.has_value());
+    REQUIRE(callback_result.has_value());
+    CHECK(*string_result == "abc 123 456");
+    CHECK(*callback_result == "abc 123 456");
+  }
+}
+
 TEST_CASE("review: caller match options survive JIT dispatch", "[review][jit][options]") {
   auto const jit   = pcrepp::context<true>::create("^abc").value();
   auto const nojit = pcrepp::context<false>::create("^abc").value();
