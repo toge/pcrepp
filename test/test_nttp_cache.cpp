@@ -59,3 +59,24 @@ TEST_CASE("error-returning NTTP APIs are not noexcept", "[nttp][noexcept]") {
   static_assert(not noexcept(res.get<"a">()));
   SUCCEED();
 }
+
+TEST_CASE("NTTP context cache supports JITFlags", "[nttp][cache]") {
+  using namespace pcrepp;
+  auto const default_res  = detail::try_get_nttp_context<R"((\w+))">();
+  auto const explicit_res = detail::try_get_nttp_context<R"((\w+))", true, PCRE2_JIT_COMPLETE>();
+  REQUIRE(default_res.has_value());
+  REQUIRE(explicit_res.has_value());
+  CHECK(*default_res == *explicit_res);
+
+  constexpr auto partial_flags = PCRE2_JIT_PARTIAL_SOFT;
+  auto const     partial_res   = detail::try_get_nttp_context<R"((\w+))", true, partial_flags>();
+  static_assert(std::same_as<std::remove_cvref_t<decltype(*partial_res)>, context<true, partial_flags> const*>);
+  REQUIRE(partial_res.has_value());
+  CHECK((*partial_res)->get_code() != (*default_res)->get_code());
+
+  constexpr auto flags_no_jit = PCRE2_JIT_COMPLETE | PCRE2_JIT_PARTIAL_HARD;
+  auto const     no_jit_res   = detail::get_nttp_context<R"((\w+))", false, flags_no_jit>();
+  static_assert(std::same_as<std::remove_cvref_t<decltype(*no_jit_res)>, context<false, flags_no_jit> const*>);
+  REQUIRE(no_jit_res.has_value());
+  SUCCEED();
+}

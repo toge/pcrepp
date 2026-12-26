@@ -2051,12 +2051,13 @@ namespace detail {
   /**
    * @brief NTTP コンパイル済み context をキャッシュから取得する
    *
+   * 同一 `(Pattern, UseJIT, JITFlags)` につき 1 度だけコンパイルし、結果を共有する。
    * コンパイル失敗時は `std::unexpected` を返す（ランタイム例外なし）。
    * `get_nttp_context` は同じ実装への互換エイリアス。
    */
-  template <fixed_string Pattern, bool UseJIT = true>
-  inline auto try_get_nttp_context() -> std::expected<context<UseJIT> const*, std::string> {
-    static auto const ctx_res = context<UseJIT>::create(Pattern.view(), auto_utf_options(Pattern.view()));
+  template <fixed_string Pattern, bool UseJIT = true, unsigned JITFlags = PCRE2_JIT_COMPLETE>
+  inline auto try_get_nttp_context() -> std::expected<context<UseJIT, JITFlags> const*, std::string> {
+    static auto const ctx_res = context<UseJIT, JITFlags>::create(Pattern.view(), auto_utf_options(Pattern.view()));
     if (not ctx_res) {
       return std::unexpected{ctx_res.error()};
     }
@@ -2064,9 +2065,9 @@ namespace detail {
   }
 
   /// @copydoc try_get_nttp_context
-  template <fixed_string Pattern, bool UseJIT = true>
-  inline auto get_nttp_context() -> std::expected<context<UseJIT> const*, std::string> {
-    return try_get_nttp_context<Pattern, UseJIT>();
+  template <fixed_string Pattern, bool UseJIT = true, unsigned JITFlags = PCRE2_JIT_COMPLETE>
+  inline auto get_nttp_context() -> std::expected<context<UseJIT, JITFlags> const*, std::string> {
+    return try_get_nttp_context<Pattern, UseJIT, JITFlags>();
   }
 
   /**

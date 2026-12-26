@@ -272,6 +272,29 @@ TEST_CASE("Glaze integration: NTTP find_all_as", "[glaze][nttp]") {
   }
 }
 
+TEST_CASE("Glaze integration: NTTP find_as with explicit JITFlags", "[glaze][nttp]") {
+  SECTION("find_as accepts explicit JITFlags") {
+    auto const person = pcrepp::find_as<R"((?<name>\w+) age (?<age>\d+))", Partial, glz::opts{}, true, PCRE2_JIT_PARTIAL_SOFT>("Eve age 22");
+    REQUIRE(person.has_value());
+    CHECK(person->name == "Eve");
+    CHECK(person->age == 22);
+  }
+
+  SECTION("find_all_as accepts explicit JITFlags") {
+    auto const people = pcrepp::find_all_as<R"((?<name>\w+) age (?<age>\d+))", Partial, glz::opts{}, true, PCRE2_JIT_PARTIAL_SOFT>("Eve age 22, Bob age 35");
+    REQUIRE(people.has_value());
+    REQUIRE(people->size() == 2);
+    CHECK((*people)[0].name == "Eve");
+    CHECK((*people)[1].name == "Bob");
+  }
+
+  SECTION("compile error propagates through shared context cache") {
+    auto const r = pcrepp::find_as<"(", Partial>("x");
+    REQUIRE_FALSE(r.has_value());
+    CHECK(r.error().find("Compile error") != std::string::npos);
+  }
+}
+
 TEST_CASE("Glaze integration: error handling with NTTP", "[glaze][nttp]") {
   SECTION("error_on_missing_keys with NTTP") {
     // Pattern has only name, but ExtraField wants name+age+extra

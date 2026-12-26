@@ -165,11 +165,11 @@ template <fixed_string Pattern, glz::glaze_object_t T,
           glz::opts Opts = glz::opts{}, bool UseJIT = true, unsigned JITFlags = PCRE2_JIT_COMPLETE>
 auto find_as(std::string_view target, size_t start = 0uz, unsigned int option = 0)
   -> std::expected<T, std::string> {
-  static auto const ctx_res = context<UseJIT, JITFlags>::create(Pattern.view(), detail::auto_utf_options(Pattern.view()));
+  auto const ctx_res = detail::try_get_nttp_context<Pattern, UseJIT, JITFlags>();
   if (not ctx_res) {
     return std::unexpected{ctx_res.error()};
   }
-  return find_as<T, Opts, UseJIT, JITFlags>(*ctx_res, target, start, option);
+  return find_as<T, Opts, UseJIT, JITFlags>(**ctx_res, target, start, option);
 }
 
 /**
@@ -186,11 +186,11 @@ template <fixed_string Pattern, glz::glaze_object_t T,
           glz::opts Opts = glz::opts{}, bool UseJIT = true, unsigned JITFlags = PCRE2_JIT_COMPLETE>
 auto find_all_as(std::string_view target, unsigned int option = 0)
   -> std::expected<std::vector<T>, std::string> {
-  static auto const ctx_res = context<UseJIT, JITFlags>::create(Pattern.view(), detail::auto_utf_options(Pattern.view()));
+  auto const ctx_res = detail::try_get_nttp_context<Pattern, UseJIT, JITFlags>();
   if (not ctx_res) {
     return std::unexpected{ctx_res.error()};
   }
-  auto const* ctx_ptr = &(*ctx_res);
+  auto const* ctx_ptr = *ctx_res;
 
   std::vector<T> results;
   auto range = ctx_ptr->find_all(target, option);
