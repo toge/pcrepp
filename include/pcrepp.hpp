@@ -1257,6 +1257,7 @@ inline auto match_result::to_tuple() const noexcept -> detail::string_view_tuple
  * @brief すべてのマッチ箇所を列挙するための前方イテレータ
  * @tparam UseJIT JIT コンパイルを使用するか
  * @tparam JITFlags コンテキストの JIT コンパイルフラグ
+ * @note 構築時または `operator++()` でマッチエラーが発生した場合、`error_ref` にエラーを記録して終端状態になる。
  */
 template <bool UseJIT, unsigned JITFlags>
 struct iterator {
@@ -1303,6 +1304,8 @@ struct iterator {
  * @brief match_result を巡回するための view
  * @tparam UseJIT JIT コンパイルを使用するか
  * @tparam JITFlags コンテキストの JIT コンパイルフラグ
+ * @note 初期化時または反復中にマッチエラーが発生すると `error()` にメッセージが設定され、
+ *       `operator bool()` は `false` を返し、イテレーションは終端に遷移する。
  */
 template <bool UseJIT, unsigned JITFlags = PCRE2_JIT_COMPLETE>
 struct match_range : std::ranges::view_interface<match_range<UseJIT, JITFlags>> {
@@ -1779,10 +1782,12 @@ struct context {
   /**
    * @brief 文字列置換
    *
+   * 途中のマッチエラー時は部分結果を返さず `std::unexpected` を返す。
+   *
    * @param target 置換対象の文字列
    * @param replacement 置換後の文字列
    * @param option 置換オプション
-   * @return std::expected<std::string, std::string> 置換後の文字列
+   * @return std::expected<std::string, std::string> 置換後の文字列またはエラー
    */
   auto replace(std::string_view const target, std::string_view const replacement, unsigned int const option = PCRE2_SUBSTITUTE_GLOBAL) const -> std::expected<std::string, std::string> {
     if (not code) {
@@ -1818,6 +1823,11 @@ struct context {
 
   /**
    * @brief ラムダ式を用いた動的置換 (C7: expected 統一版)
+   *
+   * 途中のマッチ・イテレーションエラー時は、それまでに処理したマッチ分も含めて
+   * 全体を `std::unexpected` として返し、部分的な置換結果は返さない。
+   * エラー発生前のマッチについては callback が既に呼ばれている場合があるが、その結果は破棄される。
+   *
    * @param target 対象文字列
    * @param callback マッチ結果を受け取り置換後の文字列を返す関数
    * @return std::expected<std::string, std::string> 置換後の文字列またはエラー
@@ -1870,11 +1880,12 @@ struct context {
   /**
    * @brief ラムダ式を用いた動的置換（互換エイリアス）
    *
-   * `replace(target, callback)` に委譲する。戻り値は `replace()` と同じく `std::expected`。
+   * `replace(target, callback)` に委譲する。戻り値は `replace()` と同じく `std::expected` で、
+   * エラー時は部分結果を返さず `std::unexpected` を返す。
    *
    * @param target 対象文字列
    * @param callback マッチ結果を受け取り置換後の文字列を返す関数
-   * @return std::expected<std::string, std::string> 置換後の文字列
+   * @return std::expected<std::string, std::string> 置換後の文字列またはエラー
    */
   template <typename F>
     requires std::invocable<F, match_result const&>
@@ -2325,6 +2336,7 @@ auto find_all(std::string_view const target, unsigned int const option = 0, size
  *
  * パターンは `detail::get_nttp_context` によりプロセス内で 1 度だけコンパイルされる。
  * 置換構文 ($1, ${name}, \U...\E 等) は pcre2_substitute に準拠する。
+ * 途中のマッチエラー時は部分結果を返さず `std::unexpected` を返す。
  *
  * ```cpp
  * auto res = pcrepp::replace<R"((?<key>\w+)=(?<value>\d+))">("a=1 b=2", "$2:$1");
@@ -2342,6 +2354,9 @@ auto replace(std::string_view const target, std::string_view const replacement, 
 
 /**
  * @brief NTTP 版 replace：コールバックで動的に置換文字列を生成する
+ *
+ * 途中のマッチエラー時は部分結果を返さず `std::unexpected` を返す
+ * （`context::replace(target, callback)` と同じ契約）。
  */
 template <fixed_string Pattern, bool UseJIT = true, typename F>
   requires std::invocable<F, match_result const&>
@@ -2386,6 +2401,7 @@ auto replace_unchecked(std::string_view const target, F&& callback) -> std::expe
  * 静的解析で処理できない場合 (対応外構文・存在しないキャプチャ参照) は、
  * エラー挙動を含めて PCRE2 と同一の結果を得るため既存のランタイム経路
  * (`replace<Pattern>(target, replacement)`) に自動フォールバックする。
+ * 途中のマッチエラー時は部分結果を返さず `std::unexpected` を返す。
  *
  * ```cpp
  * auto res = pcrepp::replace<R"((\w+):(\d+))", "$1=$2">("age:30");
@@ -2635,6 +2651,7 @@ struct nttp_regex {
    * @param replacement 置換後の文字列
    * @param option 置換オプション
    * @return std::expected<std::string, std::string> 置換結果またはエラーメッセージ
+   * @note 途中のマッチエラー時は部分結果を返さず `std::unexpected` を返す。
    */
   auto replace(std::string_view const target, std::string_view const replacement, unsigned int const option = PCRE2_SUBSTITUTE_GLOBAL) const -> std::expected<std::string, std::string> {
     auto ctx_res = detail::try_get_nttp_context<Pattern, UseJIT>();
@@ -2649,6 +2666,7 @@ struct nttp_regex {
    * @param target 置換対象の文字列
    * @param callback マッチ結果を受け取り置換後文字列を返す関数
    * @return std::expected<std::string, std::string> 置換結果またはエラーメッセージ
+   * @note 途中のマッチエラー時は部分結果を返さず `std::unexpected` を返す。
    */
   template <typename F>
     requires std::invocable<F, match_result const&>

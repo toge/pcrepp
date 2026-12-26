@@ -423,6 +423,93 @@ TEST_CASE("issue #4: string replace and callback replace apply match limits cons
   }
 }
 
+TEST_CASE("issue #43: replace and iterator error propagation discards partial results", "[replace][error][iteration][issue43]") {
+  // PCRE2 10.49 の pcre2_next_match() は通常 0/1 のみを返し、公開 API から負値エラーを
+  // 意図的に発生させられない。負値の解釈自体は detail::interpret_next_match_rc の
+  // 単体テスト (test_coverage.cpp) で検証し、ここでは反復中の find() エラー伝播と
+  // 部分結果破棄を統合経路として検証する。
+  SECTION("late iteration error discards previous callback results") {
+    auto ctx = pcrepp::context<>::create(R"(z|(x+x+)+y)").value();
+    ctx.set_match_limit(10u);
+    auto const input = "z " + std::string(12uz, 'x');
+    auto       calls = 0uz;
+    auto       first = std::string_view{};
+
+    auto const result = ctx.replace(input, [&](pcrepp::match_result const& mr) -> std::string {
+      ++calls;
+      if (calls == 1uz) {
+        first = mr[0];
+      }
+      return "R";
+    });
+
+    REQUIRE_FALSE(result.has_value());
+    CHECK(calls == 1uz);
+    CHECK(first == "z");
+    CHECK(result.error().find("code " + std::to_string(PCRE2_ERROR_MATCHLIMIT)) != std::string::npos);
+
+    auto       unchecked_calls = 0uz;
+    auto const unchecked       = ctx.replace_unchecked(input, [&](pcrepp::match_result const&) -> std::string {
+      ++unchecked_calls;
+      return "R";
+    });
+    REQUIRE_FALSE(unchecked.has_value());
+    CHECK(unchecked_calls == 1uz);
+    CHECK(unchecked.error().find("code " + std::to_string(PCRE2_ERROR_MATCHLIMIT)) != std::string::npos);
+  }
+
+  SECTION("initial match error does not invoke callback") {
+    auto const ctx   = pcrepp::context<>::create(R"(.)", PCRE2_UTF).value();
+    auto const input = std::string_view{"\xff", 1uz};
+    auto       calls = 0uz;
+
+    auto const result = ctx.replace(input, [&](pcrepp::match_result const&) -> std::string {
+      ++calls;
+      return "R";
+    });
+
+    REQUIRE_FALSE(result.has_value());
+    CHECK(calls == 0uz);
+    CHECK(result.error().find("Match error") != std::string::npos);
+  }
+
+  SECTION("NTTP callback replace propagates late match errors as unexpected") {
+    auto const input  = "z " + std::string(12uz, 'x');
+    auto       calls  = 0uz;
+    auto const result = pcrepp::replace<R"((*LIMIT_MATCH=10)z|(x+x+)+y)">(input, [&](pcrepp::match_result const&) -> std::string {
+      ++calls;
+      return "R";
+    });
+
+    REQUIRE_FALSE(result.has_value());
+    CHECK(calls == 1uz);
+    CHECK(result.error().find("code " + std::to_string(PCRE2_ERROR_MATCHLIMIT)) != std::string::npos);
+  }
+
+  SECTION("NTTP fast replace propagates late match errors as unexpected") {
+    auto const input  = "z " + std::string(12uz, 'x');
+    auto const result = pcrepp::replace<R"((*LIMIT_MATCH=10)z|(x+x+)+y)", "R">(input);
+
+    REQUIRE_FALSE(result.has_value());
+    // "Substitute error" ではなく高速経路 (find) のエラーであることも確認する
+    CHECK(result.error().find("Match error at code " + std::to_string(PCRE2_ERROR_MATCHLIMIT)) != std::string::npos);
+  }
+
+  SECTION("NTTP find_all iterator reports late match errors") {
+    auto const input = "z " + std::string(12uz, 'x');
+    auto       all   = pcrepp::find_all<R"((*LIMIT_MATCH=10)z|(x+x+)+y)">(input);
+    REQUIRE(all.has_value());
+
+    auto it = all->begin();
+    REQUIRE(it != all->end());
+    CHECK((*it)[0] == "z");
+    ++it;
+    CHECK(it == all->end());
+    CHECK_FALSE(static_cast<bool>(*all));
+    CHECK(all->error().find("code " + std::to_string(PCRE2_ERROR_MATCHLIMIT)) != std::string_view::npos);
+  }
+}
+
 TEST_CASE("review: caller match options survive JIT dispatch", "[review][jit][options]") {
   auto const jit   = pcrepp::context<true>::create("^abc").value();
   auto const nojit = pcrepp::context<false>::create("^abc").value();
