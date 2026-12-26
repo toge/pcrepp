@@ -1984,7 +1984,7 @@ struct nttp_match_result {
   }
 
   template <fixed_string Name>
-  auto get() const noexcept -> std::string_view;
+  auto get() const -> std::string_view;
 };
 
 /**
@@ -2051,7 +2051,7 @@ namespace detail {
    * `get_nttp_context` は同じ実装への互換エイリアス。
    */
   template <fixed_string Pattern, bool UseJIT = true>
-  inline auto try_get_nttp_context() noexcept -> std::expected<context<UseJIT> const*, std::string> {
+  inline auto try_get_nttp_context() -> std::expected<context<UseJIT> const*, std::string> {
     static auto const ctx_res = context<UseJIT>::create(Pattern.view(), auto_utf_options(Pattern.view()));
     if (not ctx_res) {
       return std::unexpected{ctx_res.error()};
@@ -2061,7 +2061,7 @@ namespace detail {
 
   /// @copydoc try_get_nttp_context
   template <fixed_string Pattern, bool UseJIT = true>
-  inline auto get_nttp_context() noexcept -> std::expected<context<UseJIT> const*, std::string> {
+  inline auto get_nttp_context() -> std::expected<context<UseJIT> const*, std::string> {
     return try_get_nttp_context<Pattern, UseJIT>();
   }
 
@@ -2231,7 +2231,7 @@ namespace detail {
  */
 template <fixed_string Pattern, bool UseJIT>
 template <fixed_string Name>
-auto nttp_match_result<Pattern, UseJIT>::get() const noexcept -> std::string_view {
+auto nttp_match_result<Pattern, UseJIT>::get() const -> std::string_view {
   if (not matched) {
     return {};
   }
@@ -2596,7 +2596,7 @@ struct nttp_regex {
    * @param option マッチオプション
    * @return std::expected<nttp_match_result<Pattern, UseJIT>, std::string>
    */
-  auto find(std::string_view const target, size_t const start = 0uz, unsigned int const option = 0) const noexcept { return pcrepp::find<Pattern, UseJIT>(target, start, option); }
+  auto find(std::string_view const target, size_t const start = 0uz, unsigned int const option = 0) const { return pcrepp::find<Pattern, UseJIT>(target, start, option); }
 
   /**
    * @brief 全てのマッチを検索
@@ -2606,7 +2606,7 @@ struct nttp_regex {
    * @return std::expected<match_range<UseJIT, PCRE2_JIT_COMPLETE>, std::string> マッチ結果 range またはエラーメッセージ
    * @note `*result` を反復すると各要素は `match_result`（`get(index|name)` で参照）
    */
-  auto find_all(std::string_view const target, unsigned int const option = 0, size_t const start = 0uz) const noexcept { return pcrepp::find_all<Pattern, UseJIT>(target, option, start); }
+  auto find_all(std::string_view const target, unsigned int const option = 0, size_t const start = 0uz) const { return pcrepp::find_all<Pattern, UseJIT>(target, option, start); }
 
   /**
    * @brief 完全一致を確認 (C7: expected 版)
@@ -2730,7 +2730,7 @@ constexpr auto operator""_re() {
  * ```
  */
 template <fixed_string Pattern, bool UseJIT = true>
-inline auto compile_utf() noexcept -> std::expected<context<UseJIT> const*, std::string> {
+inline auto compile_utf() -> std::expected<context<UseJIT> const*, std::string> {
   return detail::get_nttp_context<Pattern, UseJIT>();
 }
 
@@ -2741,12 +2741,12 @@ inline auto compile_utf() noexcept -> std::expected<context<UseJIT> const*, std:
  * NTTP 版と Runtime 版で「非 ASCII パターン → 自動的に PCRE2_UTF」という
  * ポリシーを統一するためのヘルパ。
  */
-inline auto context_create_utf(std::string_view const src, unsigned int const extra_option = 0) noexcept -> std::expected<context<true>, std::string> {
+inline auto context_create_utf(std::string_view const src, unsigned int const extra_option = 0) -> std::expected<context<true>, std::string> {
   return context<true>::create(src, detail::auto_utf_options(src) | extra_option);
 }
 
 template <bool UseJIT, unsigned JITFlags>
-inline auto context_create_utf(std::string_view const src, unsigned int const extra_option = 0) noexcept -> std::expected<context<UseJIT, JITFlags>, std::string> {
+inline auto context_create_utf(std::string_view const src, unsigned int const extra_option = 0) -> std::expected<context<UseJIT, JITFlags>, std::string> {
   return context<UseJIT, JITFlags>::create(src, detail::auto_utf_options(src) | extra_option);
 }
 
@@ -2756,7 +2756,7 @@ inline auto context_create_utf(std::string_view const src, unsigned int const ex
  * @brief frozenchars::FrozenString 版 find（明示API）
  */
 template <frozenchars::FrozenString Pattern, bool UseJIT = true>
-auto find_frozen(std::string_view const target, size_t const start = 0uz, unsigned int const option = 0) noexcept {
+auto find_frozen(std::string_view const target, size_t const start = 0uz, unsigned int const option = 0) {
   return find<to_fixed_string(Pattern), UseJIT>(target, start, option);
 }
 
@@ -2764,7 +2764,7 @@ auto find_frozen(std::string_view const target, size_t const start = 0uz, unsign
  * @brief frozenchars::FrozenString 版 find_all（明示API）
  */
 template <frozenchars::FrozenString Pattern, bool UseJIT = true>
-auto find_all_frozen(std::string_view const target, unsigned int const option = 0) noexcept {
+auto find_all_frozen(std::string_view const target, unsigned int const option = 0) {
   return find_all<to_fixed_string(Pattern), UseJIT>(target, option);
 }
 
@@ -2781,7 +2781,7 @@ constexpr auto compile_frozen() {
  * @brief frozenchars::FrozenString 版 find（同名オーバーロード）
  */
 template <frozenchars::FrozenString Pattern, bool UseJIT = true>
-auto find(std::string_view const target, size_t const start = 0uz, unsigned int const option = 0) noexcept {
+auto find(std::string_view const target, size_t const start = 0uz, unsigned int const option = 0) {
   return find_frozen<Pattern, UseJIT>(target, start, option);
 }
 
@@ -2789,7 +2789,7 @@ auto find(std::string_view const target, size_t const start = 0uz, unsigned int 
  * @brief frozenchars::FrozenString 版 find_all（同名オーバーロード）
  */
 template <frozenchars::FrozenString Pattern, bool UseJIT = true>
-auto find_all(std::string_view const target, unsigned int const option = 0) noexcept {
+auto find_all(std::string_view const target, unsigned int const option = 0) {
   return find_all_frozen<Pattern, UseJIT>(target, option);
 }
 
