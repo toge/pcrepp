@@ -180,4 +180,36 @@ TEST_CASE("constexpr capture group counting", "[capture_count]") {
   check_runtime(R"((?|(a)(b)|(?|(c)|(d))))", 2);
   check_runtime(R"((?|(a)(?|(b)|(c))|(d)))", 2);
   check_runtime(R"((?|(a)|(?|(b)(c)|(?|(d)|(e)))))", 2);
+
+  // PCRE2 の既定括弧ネスト上限 (250) に届く深い (?|...) ネスト
+  auto constexpr make_deep_br = []<size_t Depth, bool CloseAll = true>() {
+    std::array<char, Depth * 3uz + 3uz + (CloseAll ? Depth : 0uz)> buf{};
+    auto                                                           n = 0uz;
+    for (auto k = 0uz; k < Depth; ++k) {
+      buf[n++] = '(';
+      buf[n++] = '?';
+      buf[n++] = '|';
+    }
+    buf[n++] = '(';
+    buf[n++] = 'a';
+    buf[n++] = ')';
+    if constexpr (CloseAll) {
+      for (auto k = 0uz; k < Depth; ++k) {
+        buf[n++] = ')';
+      }
+    }
+    return std::pair{buf, n};
+  };
+  constexpr auto br65    = make_deep_br.template operator()<65uz>();
+  constexpr auto br249   = make_deep_br.template operator()<249uz>();
+  constexpr auto br256   = make_deep_br.template operator()<256uz>();
+  constexpr auto br257   = make_deep_br.template operator()<257uz>();
+  constexpr auto br257uc = make_deep_br.template operator()<257uz, false>();
+  static_assert(count_capture_groups(std::string_view{br65.first.data(), br65.second}) == 1);
+  static_assert(count_capture_groups(std::string_view{br249.first.data(), br249.second}) == 1);
+  static_assert(count_capture_groups(std::string_view{br256.first.data(), br256.second}) == 1);
+  static_assert(count_capture_groups(std::string_view{br257.first.data(), br257.second}) == 0);
+  static_assert(count_capture_groups(std::string_view{br257uc.first.data(), br257uc.second}) == 0);
+  check_runtime(std::string_view{br65.first.data(), br65.second}, 1);
+  // 249 段の PCRE2 コンパイルは WASM の実行時スタックを超えるため constexpr のみ検証する
 }
