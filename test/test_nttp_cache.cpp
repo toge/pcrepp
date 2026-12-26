@@ -43,3 +43,15 @@ TEST_CASE("NTTP find_all caching and compile API", "[nttp]") {
         CHECK(r1.get(1) == "123");
     }
 }
+
+TEST_CASE("error-returning NTTP APIs are not noexcept", "[nttp][noexcept]") {
+  using namespace pcrepp;
+  static_assert(not noexcept(detail::try_get_nttp_context<"a">()));
+  static_assert(not noexcept(detail::get_nttp_context<"a">()));
+  static_assert(not noexcept(compile_utf<"a">()));
+  static_assert(not noexcept(context_create_utf(std::string_view{"a"})));
+  static_assert(not noexcept(context_create_utf<true, PCRE2_JIT_COMPLETE>(std::string_view{"a"})));
+  static_assert(not noexcept(nttp_regex<"a">{}.find(std::string_view{"a"})));
+  static_assert(not noexcept(nttp_regex<"a">{}.find_all(std::string_view{"a"})));
+  SUCCEED();
+}
