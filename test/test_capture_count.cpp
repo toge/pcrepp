@@ -207,6 +207,7 @@ TEST_CASE("constexpr capture group counting", "[capture_count]") {
   constexpr auto br257uc = make_deep_br.template operator()<257uz, false>();
   static_assert(count_capture_groups(std::string_view{br65.first.data(), br65.second}) == 1);
   static_assert(count_capture_groups(std::string_view{br249.first.data(), br249.second}) == 1);
+  // PCRE2 の括弧ネスト上限 (既定 250) を超えても構文上の数を返す (妥当性は PCRE2 コンパイルが判定する)
   static_assert(count_capture_groups(std::string_view{br256.first.data(), br256.second}) == 1);
   static_assert(count_capture_groups(std::string_view{br257.first.data(), br257.second}) == 0);
   static_assert(count_capture_groups(std::string_view{br257uc.first.data(), br257uc.second}) == 0);
