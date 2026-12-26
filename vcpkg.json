@@ -1,18 +1,7 @@
 {
   "name": "pcrepp",
   "dependencies": [
-    {
-      "name": "benchmark",
-      "platform": "emscripten | !wasm32"
-    },
-    {
-      "name": "catch2",
-      "platform": "emscripten | !wasm32"
-    },
-    "ctre",
     "fast-float",
-    "frozenchars",
-    "glaze",
     {
       "name": "pcre2",
       "version>=": "10.50",
@@ -25,5 +14,33 @@
       ]
     }
   ],
+  "features": {
+    "tests": {
+      "description": "Test-only dependencies (Catch2 / frozenchars integration)",
+      "dependencies": [
+        {
+          "name": "catch2",
+          "platform": "emscripten | !wasm32"
+        },
+        "frozenchars"
+      ]
+    },
+    "benchmarks": {
+      "description": "Benchmark-only dependencies (Google Benchmark / CTRE)",
+      "dependencies": [
+        {
+          "name": "benchmark",
+          "platform": "emscripten | !wasm32"
+        },
+        "ctre"
+      ]
+    },
+    "glaze": {
+      "description": "Glaze reflection integration test dependency",
+      "dependencies": [
+        "glaze"
+      ]
+    }
+  },
   "builtin-baseline": "04a9d8e5212d01ee1dd9478eadd9caade4f8b0d4"
 }

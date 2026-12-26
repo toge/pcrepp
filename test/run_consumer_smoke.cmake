@@ -50,13 +50,6 @@ set(_common_configure_args
   -DVCPKG_MANIFEST_DIR=${project_source_dir}
 )
 
-set(_consumer_configure_args
-  ${_common_configure_args}
-  -DCMAKE_DISABLE_FIND_PACKAGE_Catch2=TRUE
-  -DCMAKE_DISABLE_FIND_PACKAGE_benchmark=TRUE
-  -DCMAKE_DISABLE_FIND_PACKAGE_ctre=TRUE
-)
-
 execute_process(
   COMMAND ${CMAKE_COMMAND}
     -S ${project_source_dir}
@@ -70,6 +63,16 @@ execute_process(
 )
 assert_cache_value("${alias_case1_build_dir}/CMakeCache.txt" "PCREPP_BUILD_TESTS" "OFF")
 
+# デフォルト manifest がテスト/ベンチ専用依存をインストールしないことを確認する
+set(_dev_dep_leaks "")
+foreach(_dep IN ITEMS catch2 frozenchars glaze ctre benchmark)
+  file(GLOB _found "${alias_case1_build_dir}/vcpkg_installed/*/share/${_dep}")
+  list(APPEND _dev_dep_leaks ${_found})
+endforeach()
+if(_dev_dep_leaks)
+  message(FATAL_ERROR "Default vcpkg manifest installed dev-only dependencies: ${_dev_dep_leaks}")
+endif()
+
 execute_process(
   COMMAND ${CMAKE_COMMAND}
     -S ${project_source_dir}
@@ -78,6 +81,7 @@ execute_process(
     -DBUILD_TEST=OFF
     -DPCREPP_BUILD_BENCHMARKS=OFF
     -DBUILD_BENCH=OFF
+    -DVCPKG_MANIFEST_FEATURES=tests
     ${_common_configure_args}
   COMMAND_ERROR_IS_FATAL ANY
 )
@@ -90,6 +94,7 @@ execute_process(
     -DBUILD_TEST=ON
     -DPCREPP_BUILD_BENCHMARKS=OFF
     -DBUILD_BENCH=OFF
+    -DVCPKG_MANIFEST_FEATURES=tests
     ${_common_configure_args}
   COMMAND_ERROR_IS_FATAL ANY
 )
@@ -118,7 +123,7 @@ execute_process(
     -B ${alias_subproject_build_dir}
     -DBUILD_TEST=ON
     -DBUILD_BENCH=ON
-    ${_consumer_configure_args}
+    ${_common_configure_args}
   COMMAND_ERROR_IS_FATAL ANY
 )
 assert_cache_value("${alias_subproject_build_dir}/CMakeCache.txt" "PCREPP_BUILD_TESTS" "OFF")
@@ -134,7 +139,7 @@ execute_process(
     -DPCREPP_CONSUMER_USE_INSTALLED=OFF
     -DPCREPP_BUILD_TESTS=OFF
     -DPCREPP_BUILD_BENCHMARKS=OFF
-    ${_consumer_configure_args}
+    ${_common_configure_args}
   COMMAND_ERROR_IS_FATAL ANY
 )
 execute_process(
@@ -154,7 +159,7 @@ execute_process(
     -DPCREPP_BUILD_BENCHMARKS=OFF
     -DWITH_CTRE=OFF
     -DCMAKE_INSTALL_PREFIX=${install_prefix}
-    ${_consumer_configure_args}
+    ${_common_configure_args}
   COMMAND_ERROR_IS_FATAL ANY
 )
 execute_process(

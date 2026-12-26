@@ -17,6 +17,7 @@ export CXX=x86_64-w64-mingw32-g++
 
 cmake -B build_mingw64 \
     -DCMAKE_TOOLCHAIN_FILE="${VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake" \
+    -DVCPKG_MANIFEST_FEATURES=tests \
     -DVCPKG_TARGET_TRIPLET=x64-mingw-static \
     -DCMAKE_SYSTEM_NAME=Windows \
     -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc \
