@@ -54,7 +54,7 @@ TEST_CASE("nttp_regex::find_all with options", "[nttp][find_all][options]") {
     SECTION("Without options") {
         auto matches_res = re.find_all("abc");
         REQUIRE(matches_res.has_value());
-        CHECK(std::ranges::distance(*matches_res) > 0uz);
+        CHECK(std::ranges::distance(*matches_res) > 0);
     }
 
     SECTION("With PCRE2_NOTBOL") {
@@ -73,7 +73,7 @@ TEST_CASE("find_all_frozen with options", "[frozenchars][find_all][options]") {
     SECTION("Without options") {
         auto matches_res = find_all_frozen<pattern>("abc");
         REQUIRE(matches_res.has_value());
-        CHECK(std::ranges::distance(*matches_res) > 0uz);
+        CHECK(std::ranges::distance(*matches_res) > 0);
     }
 
     SECTION("With PCRE2_NOTBOL") {
