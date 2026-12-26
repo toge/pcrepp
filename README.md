@@ -72,18 +72,19 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-ベンチマークもビルドする場合は `benchmarks` を追加します（Glaze 連携を試す場合は `glaze` も追加し、`-DWITH_GLAZE=ON` を指定してください）。
+ベンチマークもビルドする場合は、`benchmarks` feature に加えて `-DPCREPP_BUILD_BENCHMARKS=ON` を指定します（Glaze 連携を試す場合は `glaze` feature も追加し、`-DWITH_GLAZE=ON` を指定してください）。
 
 ```sh
-cmake -B build -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
-  -DVCPKG_MANIFEST_FEATURES="tests;benchmarks"
-cmake --build build --parallel
+cmake -B build-bench -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+  -DVCPKG_MANIFEST_FEATURES="tests;benchmarks" \
+  -DCMAKE_BUILD_TYPE=Release -DPCREPP_BUILD_BENCHMARKS=ON
+cmake --build build-bench --parallel
 ```
 
-テスト・ベンチマークをビルドせずライブラリだけを構成する場合は、トップレベルでも明示的に無効化します。
+テスト・ベンチマークをビルドせずライブラリだけを構成する場合は、トップレベルではテストが既定で有効なため `PCREPP_BUILD_TESTS=OFF` を明示します（`PCREPP_BUILD_BENCHMARKS` は既定 OFF ですが、別用途の build ディレクトリを再利用する場合は明示指定が安全です）。
 
 ```sh
-cmake -B build -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+cmake -B build-lib -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
   -DPCREPP_BUILD_TESTS=OFF -DPCREPP_BUILD_BENCHMARKS=OFF
 ```
 
