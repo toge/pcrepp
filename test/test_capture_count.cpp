@@ -110,4 +110,44 @@ TEST_CASE("constexpr capture group counting", "[capture_count]") {
     "(?|(a)|(b))(?|(a)|(b))(?|(a)|(b))(?|(a)|(b))(?|(a)|(b))"  // 65
     "(?|(a)|(b))";                                               // 66
   static_assert(count_capture_groups(br66) == 66);
+
+  // 条件付きグループ (?(cond)yes|no): 条件部の (cond) はキャプチャではない。
+  // ただし (?=(a)) のようなアサーション条件内のキャプチャは数える。
+  static_assert(count_capture_groups(R"((?(1)(a)|(b)))") == 2);
+  static_assert(count_capture_groups(R"((?(DEFINE)(a))(b))") == 2);
+  static_assert(count_capture_groups(R"((?(VERSION>=10.30)(a)|(b)))") == 2);
+  static_assert(count_capture_groups(R"((?(R)(a)|(b)))") == 2);
+  static_assert(count_capture_groups(R"((?(?=(a))a|b))") == 1);
+  static_assert(count_capture_groups(R"((?(?=(a))(b)|(c)))") == 3);
+  static_assert(count_capture_groups(R"((?(?!(a))(b)|(c)))") == 3);
+  static_assert(count_capture_groups(R"((?(?<=a)(b)|(c)))") == 2);
+  static_assert(count_capture_groups(R"((?(?<!a)(b)|(c)))") == 2);
+  static_assert(count_capture_groups(R"((?(1)(?|(a)|(b))|(c)))") == 2);
+  static_assert(count_capture_groups(R"((?(1)(a)|(b))(c))") == 3);
+  static_assert(count_capture_groups(R"((?<name>x)(?(name)(a)|(b)))") == 3);
+  static_assert(count_capture_groups(R"((?<name>x)(?(<name>)(a)|(b)))") == 3);
+  static_assert(count_capture_groups(R"((?'name'x)(?('name')(a)|(b)))") == 3);
+  static_assert(count_capture_groups(R"((a)(?(-1)(b)|(c)))") == 3);
+  static_assert(count_capture_groups(R"((?<name>x)(?(R&name)(a)|(b)))") == 3);
+  static_assert(count_capture_groups(R"((?(R1)(a)|(b)))") == 2);
+  // 条件部を読み飛ばしても外側の group_depth / オプションスコープは崩れない
+  static_assert(count_capture_groups(R"((?(1)(?n)(a)|(b))(c))") == 1);
+  // (*pla:...) 形式のアサーション条件は (*VERB) 経路で走査する
+  static_assert(count_capture_groups(R"((?(*pla:(?:a))(?n)(b)|(c))(d))") == 1);
+  static_assert(count_capture_groups(R"((?(*pla:\))(?n)(b)|(c))(d))") == 1);
+  static_assert(count_capture_groups(R"((?(1)") == 0);
+  static_assert(count_capture_groups("(?(") == 0);
+
+  auto const check_runtime = [](std::string_view const pat, size_t const expected) {
+    auto const ctx = pcrepp::context<>::create(pat);
+    REQUIRE(ctx.has_value());
+    CHECK(count_capture_groups(pat) == expected);
+    CHECK(count_capture_groups(pat) == ctx->capture_count());
+  };
+  check_runtime(R"((?(1)(a)|(b)))", 2);
+  check_runtime(R"((?(DEFINE)(a))(b))", 2);
+  check_runtime(R"((?(?=(a))(b)|(c)))", 3);
+  check_runtime(R"((?(1)(?|(a)|(b))|(c)))", 2);
+  check_runtime(R"((?(*pla:(?:a))(?n)(b)|(c))(d))", 1);
+  check_runtime("(?|(?(*pla:(?:a))(b))|(c)(d))", 2);
 }

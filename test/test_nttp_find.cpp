@@ -350,3 +350,13 @@ TEST_CASE("NTTP find_all with start offset", "[nttp_find][h19]") {
   REQUIRE(all2_res.has_value());
   CHECK(std::ranges::distance(*all2_res) == 2uz);
 }
+
+TEST_CASE("NTTP find accepts conditional group with non-assertion condition", "[nttp_find][capture_count]") {
+  auto const res = pcrepp::find<R"((?(1)(a)|(b)))">("b");
+  REQUIRE(res);
+  auto const [matched, whole, g1, g2] = *res;
+  CHECK(matched);
+  CHECK(whole == "b");
+  CHECK(g1.empty());
+  CHECK(g2 == "b");
+}

@@ -628,8 +628,24 @@ namespace detail {
       if (i + 1uz >= pattern.size() || pattern[i + 1uz] != '?') {
         is_capture = not no_capture_mode;
       } else {
-        // (?...) 系: 名前付きキャプチャなら true
-        if (i + 2uz < pattern.size()) {
+        // (?(cond)...) の非アサーション条件は番号/名前等の参照でありキャプチャではない。
+        // 条件部の ')' まで読み飛ばし、`(?(` の group_depth だけを残す。
+        // アサーション条件 (?=(...)) は内部のキャプチャを数えるため通常どおり走査する。
+        // (*pla:...) 等は (*VERB) 経路へ渡し、条件部の括弧深度を崩さないようにする。
+        if (i + 2uz < pattern.size() && pattern[i + 2uz] == '(' && (i + 3uz >= pattern.size() || (pattern[i + 3uz] != '?' && pattern[i + 3uz] != '*'))) {
+          auto closed = false;
+          for (auto j = i + 3uz; j < pattern.size(); ++j) {
+            if (pattern[j] == ')') {
+              i      = j;
+              closed = true;
+              break;
+            }
+          }
+          if (not closed) {
+            i = pattern.size() - 1uz;
+          }
+        } else if (i + 2uz < pattern.size()) {
+          // (?...) 系: 名前付きキャプチャなら true
           auto const marker = pattern[i + 2uz];
           if (marker == '<') {
             if (i + 3uz < pattern.size()) {
