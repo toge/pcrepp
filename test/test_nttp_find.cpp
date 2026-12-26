@@ -360,3 +360,14 @@ TEST_CASE("NTTP find accepts conditional group with non-assertion condition", "[
   CHECK(g1.empty());
   CHECK(g2 == "b");
 }
+
+TEST_CASE("NTTP find handles nested alternation inside branch reset", "[nttp_find][capture_count]") {
+  auto const res = pcrepp::find<R"((?|(a)(?:(b)|(c))|(d)))">("ac");
+  REQUIRE(res);
+  auto const [matched, whole, g1, g2, g3] = *res;
+  CHECK(matched);
+  CHECK(whole == "ac");
+  CHECK(g1 == "a");
+  CHECK(g2.empty());
+  CHECK(g3 == "c");
+}
