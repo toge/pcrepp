@@ -1,60 +1,60 @@
 name: Bug report
-description: 不具合・クラッシュ・予期しない動作を報告する
+description: Report a bug, crash, or unexpected behavior
 title: "[bug] "
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        再現コードと環境をできるだけ具体的に記載してください。
-        セキュリティ上の問題は公開 Issue にせず、[SECURITY.md](https://github.com/toge/pcrepp/blob/main/SECURITY.md) の手順に従ってください。
+        Please include reproduction details and your environment.
+        For security issues, do not open a public issue; follow [SECURITY.md](https://github.com/toge/pcrepp/blob/main/SECURITY.md) instead.
   - type: textarea
     id: summary
     attributes:
-      label: 概要
-      description: 何が起きているか簡潔に説明してください
+      label: Summary
+      description: Briefly describe what is happening.
     validations:
       required: true
   - type: textarea
     id: reproduction
     attributes:
-      label: 再現手順
-      description: ビルド・実行手順や、どのような操作で再現するかを記載してください
+      label: Steps to reproduce
+      description: Describe the build/run steps or operations that reproduce the issue.
     validations:
       required: true
   - type: textarea
     id: code
     attributes:
-      label: 再現コード（任意）
-      description: 最小限の C++ コードを記載してください
+      label: Reproduction code (optional)
+      description: Provide a minimal C++ reproducer.
       render: cpp
   - type: input
     id: compiler_explorer
     attributes:
-      label: Compiler Explorer リンク（任意）
-      description: 再現を共有できる場合は URL を記載してください
+      label: Compiler Explorer link (optional)
+      description: Paste a URL if you can share a reproducer.
   - type: textarea
     id: expected
     attributes:
-      label: 期待する結果
+      label: Expected behavior
     validations:
       required: true
   - type: textarea
     id: actual
     attributes:
-      label: 実際の結果
-      description: エラーメッセージ、コンパイラ出力、クラッシュ内容などを記載してください
+      label: Actual behavior
+      description: Include error messages, compiler output, or crash details.
     validations:
       required: true
   - type: input
     id: environment
     attributes:
-      label: 環境
-      description: "例: GCC 16.2 / PCRE2 10.50 / Fedora 44 / pcrepp のコミット"
+      label: Environment
+      description: "e.g., GCC 16.2 / PCRE2 10.50 / Fedora 44 / pcrepp commit"
     validations:
       required: true
   - type: textarea
     id: additional
     attributes:
-      label: 補足情報
-      description: 試した回避策や関連 Issue など
+      label: Additional context
+      description: Workarounds tried, related issues, etc.

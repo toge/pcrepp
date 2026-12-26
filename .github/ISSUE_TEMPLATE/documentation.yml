@@ -1,28 +1,28 @@
 name: Documentation
-description: ドキュメントの誤り・不足・改善を報告する
+description: Report an error, gap, or improvement in documentation
 title: "[documentation] "
 labels: ["documentation"]
 body:
   - type: input
     id: location
     attributes:
-      label: 対象ファイル・箇所
-      description: "例: README.md の API リファレンス / docs/tutorial.md"
+      label: Affected file / section
+      description: "e.g., README.md API reference / docs/tutorial.md"
     validations:
       required: true
   - type: textarea
     id: issue
     attributes:
-      label: 問題点
-      description: 誤っている点、古い記述、分かりにくい点を説明してください
+      label: Problem
+      description: Describe what is wrong, outdated, or unclear.
     validations:
       required: true
   - type: textarea
     id: suggestion
     attributes:
-      label: 改善案
-      description: 具体的な修正案や追加してほしい内容があれば記載してください
+      label: Suggested improvement
+      description: Provide a concrete fix or additional content if you have one.
   - type: textarea
     id: additional
     attributes:
-      label: 補足情報
+      label: Additional context
