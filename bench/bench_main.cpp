@@ -164,9 +164,7 @@ static void BM_Find_RawPCRE2_JIT(benchmark::State& state) {
   auto const& text = get_text(state.range(0));
   for (auto _ : state) {
     auto md = RawMatchData{raw.code};
-    auto const rc = pcre2_jit_match(raw.code,
-      reinterpret_cast<PCRE2_SPTR8>(text.data()), text.size(),
-      0, 0, md.md, nullptr);
+    auto rc = pcre2_jit_match(raw.code, reinterpret_cast<PCRE2_SPTR8>(text.data()), text.size(), 0, 0, md.md, nullptr);
     benchmark::DoNotOptimize(rc);
   }
   state.SetBytesProcessed(state.iterations() * state.range(0));
