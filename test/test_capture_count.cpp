@@ -180,4 +180,24 @@ TEST_CASE("constexpr capture group counting", "[capture_count]") {
   check_runtime(R"((?|(a)(b)|(?|(c)|(d))))", 2);
   check_runtime(R"((?|(a)(?|(b)|(c))|(d)))", 2);
   check_runtime(R"((?|(a)|(?|(b)(c)|(?|(d)|(e)))))", 2);
+
+  // PCRE2 の既定括弧ネスト上限 (250) に届く深い (?|...) ネスト
+  constexpr auto deep_br65 = [] {
+    std::array<char, 65uz * 3uz + 3uz + 65uz> buf{};
+    auto                                      n = 0uz;
+    for (auto k = 0uz; k < 65uz; ++k) {
+      buf[n++] = '(';
+      buf[n++] = '?';
+      buf[n++] = '|';
+    }
+    buf[n++] = '(';
+    buf[n++] = 'a';
+    buf[n++] = ')';
+    for (auto k = 0uz; k < 65uz; ++k) {
+      buf[n++] = ')';
+    }
+    return buf;
+  }();
+  static_assert(count_capture_groups(std::string_view{deep_br65.data(), deep_br65.size()}) == 1);
+  check_runtime(std::string_view{deep_br65.data(), deep_br65.size()}, 1);
 }

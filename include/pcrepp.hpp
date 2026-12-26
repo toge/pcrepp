@@ -253,15 +253,13 @@ namespace detail {
       size_t depth;
     };
 
-    /// @attention br_stack の制限: 深さ 64 まで。超過時は誤カウントになる。
-    std::array<br_state, 64uz> br_stack{};
-    auto                       capture_count      = 0uz;  // 最終的なキャプチャ数
-    auto                       br_depth           = 0uz;  // アクティブな (?|...) のネスト数 (0 = なし)
-    auto                       br_current         = 0uz;  // 現在のブランチで数えたキャプチャ数
-    auto                       br_max             = 0uz;  // 現在の (?|...) 内で最大だったブランチの値
-    auto                       br_parens          = 0uz;  // 現在の (?|...) 内で開いている `(` の深さ
-    auto                       br_overflow_depth  = 0uz;  // br_stack 超過時の (?|...) ネスト深さ
-    auto                       br_overflow_parens = 0uz;  // br_stack 超過時の内部括弧深さ
+    /// @attention PCRE2 の既定括弧ネスト上限 (250) を超える容量を確保する。
+    std::array<br_state, 256uz> br_stack{};
+    auto                        capture_count = 0uz;  // 最終的なキャプチャ数
+    auto                        br_depth      = 0uz;  // アクティブな (?|...) のネスト数 (0 = なし)
+    auto                        br_current    = 0uz;  // 現在のブランチで数えたキャプチャ数
+    auto                        br_max        = 0uz;  // 現在の (?|...) 内で最大だったブランチの値
+    auto                        br_parens     = 0uz;  // 現在の (?|...) 内で開いている `(` の深さ
 
     // インライングループのオプション設定を閉じ括弧で元に戻すための状態。
     // PCRE2 のコンパイル可能な最大ネストより大きい固定容量を使い、constexpr でも
@@ -433,9 +431,7 @@ namespace detail {
       }
 
       if (ch == '|') {
-        if (br_overflow_depth > 0uz) {
-          // オーバーフロー区間の `|` はブランチリセット外で扱う（親 (?|...) の計算に影響させない）
-        } else if (br_depth > 0uz && br_parens == 0uz) {
+        if (br_depth > 0uz && br_parens == 0uz) {
           // (?| と同じ括弧深さの '|' でのみ分岐をリセットする
           br_max     = (br_current > br_max) ? br_current : br_max;
           br_current = 0uz;
@@ -453,15 +449,7 @@ namespace detail {
             no_capture_mode = no_capture_stack[group_depth];
           }
         }
-        if (br_overflow_depth > 0uz) {
-          // オーバーフロー区間の `)` 処理: br_stack を壊さず深さだけ追跡
-          if (br_overflow_parens > 0uz) {
-            --br_overflow_parens;
-          } else {
-            --br_overflow_depth;
-            // オーバーフロー (?|...) 自体の閉じ。内部キャプチャは br_current に蓄積済み。
-          }
-        } else if (br_depth > 0uz) {
+        if (br_depth > 0uz) {
           if (br_parens > 0uz) {
             --br_parens;  // 内側グループの閉じ
           } else {
@@ -515,18 +503,15 @@ namespace detail {
           no_capture_stack[group_depth] = no_capture_mode;
         }
         ++group_depth;
-        if (br_overflow_depth > 0uz) {
-          ++br_overflow_depth;  // 既にオーバーフロー中: さらに深くなった
-        } else if (br_depth < br_stack.size()) {
+        if (br_depth < br_stack.size()) {
           br_stack[br_depth] = {br_current, br_max, br_parens};
           ++br_depth;
           br_current = 0uz;
           br_max     = 0uz;
           br_parens  = 0uz;
         } else {
-          // br_stack が満杯: オーバーフロー追跡を開始（br_stack を壊さない）
+          // 不正な深いネスト: 範囲外アクセスを避け、0 を返す
           count_overflow = true;
-          ++br_overflow_depth;
         }
         i += 2uz;  // ?| をスキップ
         continue;
@@ -668,13 +653,7 @@ namespace detail {
 
       // ブランチリセット内の場合: どのグループも (キャプチャ・非キャプチャ問わず)
       // `(` の入れ子を追跡する必要がある。キャプチャならカウンタも増やす。
-      if (br_overflow_depth > 0uz) {
-        // オーバーフロー区間: 内側括弧の深さだけ追跡し、キャプチャは親の br_current に加算
-        ++br_overflow_parens;
-        if (is_capture) {
-          ++br_current;
-        }
-      } else if (br_depth > 0uz) {
+      if (br_depth > 0uz) {
         ++br_parens;
         if (is_capture) {
           ++br_current;
