@@ -826,6 +826,34 @@ namespace detail {
     }
     return target.substr(s, e - s);
   }
+
+  /**
+   * @brief pcre2_next_match() の戻り値コードを解釈する
+   * @return 次のマッチあり = true、なし = false、負のエラーコード = unexpected
+   */
+  inline auto interpret_next_match_rc(int const rc) -> std::expected<bool, std::string> {
+    if (rc > 0) {
+      return true;
+    }
+    if (rc == 0) {
+      return false;
+    }
+    auto       msg  = std::array<PCRE2_UCHAR8, 256uz>{};
+    auto const mrc  = pcre2_get_error_message(rc, msg.data(), msg.size());
+    auto const text = (mrc >= 0) ? std::string{reinterpret_cast<char const*>(msg.data())} : std::string{"Unknown error"};
+    return std::unexpected{"Next match error (code " + std::to_string(rc) + "): " + text};
+  }
+
+  /**
+   * @brief pcre2_next_match() を呼び出して戻り値を解釈する
+   * @return 次のマッチあり = true、なし = false、エラー = unexpected
+   */
+  inline auto next_match(pcre2_match_data* const md, PCRE2_SIZE& next_pos, uint32_t& next_options) -> std::expected<bool, std::string> {
+    if (not md) {
+      return std::unexpected{"Match data is null."};
+    }
+    return interpret_next_match_rc(pcre2_next_match(md, &next_pos, &next_options));
+  }
 }  // namespace detail
 
 struct use_tls_t {};
@@ -1814,13 +1842,16 @@ struct context {
       }
       auto       next_pos     = PCRE2_SIZE{};
       auto       next_options = uint32_t{};
-      auto const has_next     = pcre2_next_match(mr.get_data(), &next_pos, &next_options) != 0;
+      auto const next_state   = detail::next_match(mr.get_data(), next_pos, next_options);
+      if (not next_state) {
+        return std::unexpected{next_state.error()};
+      }
       auto const start = mr.start_pos();
       auto const end   = mr.end_pos();
       result.append(target.substr(append_pos, start - append_pos));
       result.append(callback(mr));
       append_pos = end;
-      if (not has_next) {
+      if (not *next_state) {
         break;
       }
       search_pos        = static_cast<size_t>(next_pos);
@@ -2469,8 +2500,11 @@ auto replace(std::string_view const target, unsigned int const option = PCRE2_SU
       }
       auto       next_pos     = PCRE2_SIZE{};
       auto       next_options = uint32_t{};
-      auto const has_next     = pcre2_next_match(md, &next_pos, &next_options) != 0;
-      if (not has_next) {
+      auto const next_state   = detail::next_match(md, next_pos, next_options);
+      if (not next_state) {
+        return std::unexpected{next_state.error()};
+      }
+      if (not *next_state) {
         break;
       }
       search_pos        = static_cast<size_t>(next_pos);
@@ -2792,10 +2826,20 @@ inline iterator<UseJIT, JITFlags>::iterator(context<UseJIT, JITFlags> const* con
     } else {
       auto next_pos    = PCRE2_SIZE{};
       auto next_option = uint32_t{};
-      has_next         = pcre2_next_match(result.get_data(), &next_pos, &next_option) != 0;
-      next_offset      = static_cast<size_t>(next_pos);
-      next_options     = has_next ? next_option : 0u;
-      match_number     = 1uz;
+      if (auto const next_state = detail::next_match(result.get_data(), next_pos, next_option); not next_state) {
+        if (error_ref) {
+          *error_ref = next_state.error();
+        }
+        result.clear_match();
+        has_next     = false;
+        next_options = 0u;
+        is_end       = true;
+      } else {
+        has_next     = *next_state;
+        next_offset  = static_cast<size_t>(next_pos);
+        next_options = has_next ? next_option : 0u;
+        match_number = 1uz;
+      }
     }
   }
 }
@@ -2817,10 +2861,20 @@ inline auto iterator<UseJIT, JITFlags>::operator++() -> iterator& {
     } else {
       auto transition_offset  = PCRE2_SIZE{};
       auto transition_options = uint32_t{};
-      has_next                = pcre2_next_match(result.get_data(), &transition_offset, &transition_options) != 0;
-      next_offset             = static_cast<size_t>(transition_offset);
-      next_options            = has_next ? transition_options : 0u;
-      ++match_number;
+      if (auto const next_state = detail::next_match(result.get_data(), transition_offset, transition_options); not next_state) {
+        if (error_ref) {
+          *error_ref = next_state.error();
+        }
+        result.clear_match();
+        has_next     = false;
+        next_options = 0u;
+        is_end       = true;
+      } else {
+        has_next     = *next_state;
+        next_offset  = static_cast<size_t>(transition_offset);
+        next_options = has_next ? transition_options : 0u;
+        ++match_number;
+      }
     }
   }
   return *this;

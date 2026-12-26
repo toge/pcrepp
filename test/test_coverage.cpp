@@ -47,6 +47,30 @@ TEST_CASE("match_result group_iterator satisfies forward_iterator", "[match_resu
   CHECK(it == res->end());
 }
 
+TEST_CASE("detail::next_match interprets pcre2_next_match return codes", "[detail][next_match]") {
+  auto const has_next = pcrepp::detail::interpret_next_match_rc(1);
+  REQUIRE(has_next.has_value());
+  CHECK(*has_next);
+
+  auto const no_next = pcrepp::detail::interpret_next_match_rc(0);
+  REQUIRE(no_next.has_value());
+  CHECK_FALSE(*no_next);
+
+  auto const known_err = pcrepp::detail::interpret_next_match_rc(PCRE2_ERROR_NOMATCH);
+  REQUIRE_FALSE(known_err.has_value());
+  CHECK(known_err.error().find("Next match error") != std::string::npos);
+
+  auto const unknown_err = pcrepp::detail::interpret_next_match_rc(-99999);
+  REQUIRE_FALSE(unknown_err.has_value());
+  CHECK(unknown_err.error().find("Unknown error") != std::string::npos);
+
+  auto       pos     = PCRE2_SIZE{};
+  auto       opts    = uint32_t{};
+  auto const null_md = pcrepp::detail::next_match(nullptr, pos, opts);
+  REQUIRE_FALSE(null_md.has_value());
+  CHECK(null_md.error() == "Match data is null.");
+}
+
 TEST_CASE("match_range copy re-binds error_ref to own m_error", "[match_range][copy]") {
   auto const ctx = pcrepp::context<>::create(R"(\d+)").value();
   auto range1 = ctx.find_all("1 2 3");
