@@ -233,6 +233,12 @@ auto main() -> int {
 
 pcrepp と raw PCRE2 のパフォーマンス比較は [benchmark.md](benchmark.md) を参照してください。
 
+## ドキュメント
+
+- [リリースノート v0.2.0](docs/release-notes-v0.2.0.md)
+- [v0.1 → v0.2 マイグレーションガイド](docs/migration-v0.1-to-v0.2.md)
+- [ベンチマーク](benchmark.md)
+
 ## ライセンス
 
 このプロジェクトは [MIT ライセンス](LICENSE) の下で公開されています。
