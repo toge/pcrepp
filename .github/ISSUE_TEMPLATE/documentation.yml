@@ -1,0 +1,28 @@
+name: Documentation
+description: Report an error, gap, or improvement in documentation
+title: "[documentation] "
+labels: ["documentation"]
+body:
+  - type: input
+    id: location
+    attributes:
+      label: Affected file / section
+      description: "e.g., README.md API reference / docs/tutorial.md"
+    validations:
+      required: true
+  - type: textarea
+    id: issue
+    attributes:
+      label: Problem
+      description: Describe what is wrong, outdated, or unclear.
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggested improvement
+      description: Provide a concrete fix or additional content if you have one.
+  - type: textarea
+    id: additional
+    attributes:
+      label: Additional context
