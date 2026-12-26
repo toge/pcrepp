@@ -1077,7 +1077,7 @@ struct match_result {
     using value_type        = std::string_view;
     using difference_type   = std::ptrdiff_t;
     using pointer           = value_type*;
-    using reference         = value_type&;
+    using reference         = value_type;
 
     match_result const* res   = nullptr;
     size_t              index = 0uz;
