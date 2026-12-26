@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 ![C++23](https://img.shields.io/badge/C%2B%2B-23-blue.svg)
 
-PCRE2 (Perl Compatible Regular Expressions) の全機能を、C++23 の `std::expected` ベース API で型安全に扱うヘッダーオンリーラッパーです。例外なしビルド (`-fno-exceptions`) に対応し、NTTP によるコンパイル時パターン指定とプロセス内キャッシュを備えます。
+PCRE2 (Perl Compatible Regular Expressions, 8-bit) の正規表現機能を、C++23 の `std::expected` ベース API で型安全に扱うヘッダーオンリーラッパーです。例外なしビルド (`-fno-exceptions`) に対応し、NTTP によるコンパイル時パターン指定とプロセス内キャッシュを備えます。
 
 ```cpp
 #include "pcrepp.hpp"
@@ -20,7 +20,7 @@ int main() {
 
 - チュートリアル: [docs/tutorial.md](docs/tutorial.md)
 - API リファレンス: [API リファレンス](#api-リファレンス)
-- オンライン実行: [Compiler Explorer の PCRE2 実行例](https://godbolt.org/z/93M4z771Y)（pcrepp は PCRE2 10.49+ 必須のため、CE の PCRE2 が更新され次第 pcrepp 本体のデモを追加予定。リンク先に同等の pcrepp コードを併記）
+- オンライン実行: [Compiler Explorer の PCRE2 実行例](https://godbolt.org/z/3qoY8eT3M)（pcrepp は PCRE2 10.49+ 必須のため、CE の PCRE2 が更新され次第 pcrepp 本体のデモを追加予定。リンク先に同等の pcrepp コードを併記）
 - 貢献ガイド: [CONTRIBUTING.md](CONTRIBUTING.md)
 
 ## 特徴
@@ -33,7 +33,7 @@ int main() {
 ## 動作要件
 
 - **C++ コンパイラ**: C++23 以降をサポートするコンパイラ（GCC 14+, Clang 18+, MSVC 19.36+ 推奨）。
-- **依存ライブラリ**: PCRE2 (8-bit 版)、[fast_float](https://github.com/fastfloat/fast_float) (数値変換に必須)。
+- **依存ライブラリ**: PCRE2 10.49 以降 (8-bit 版)、[fast_float](https://github.com/fastfloat/fast_float) (数値変換に必須)。
 
 ## インストール方法
 

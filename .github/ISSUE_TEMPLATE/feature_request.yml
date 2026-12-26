@@ -14,8 +14,7 @@ body:
     id: proposal
     attributes:
       label: 提案する API・変更
-      description: できれば使用例やシグネチャ案を記載してください
-      render: cpp
+      description: できれば使用例やシグネチャ案をコードブロックで記載してください
     validations:
       required: true
   - type: textarea

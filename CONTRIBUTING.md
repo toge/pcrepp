@@ -16,18 +16,13 @@ pcrepp へのバグ報告・機能提案・ドキュメント改善・Pull Reque
 vcpkg を使う場合、テスト・ベンチマーク用の依存は manifest feature で有効にします。
 
 ```sh
-./build.sh
-cd build && ctest --output-on-failure
-```
-
-手動で構成する場合:
-
-```sh
 cmake -B build -DCMAKE_TOOLCHAIN_FILE=$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake \
   -DVCPKG_MANIFEST_FEATURES=tests
 cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
+
+`./build.sh` は作者ローカル向けの補助スクリプトです（`~/vm/vcpkg` や `x64-linux-static` triplet を前提とするため、環境に合わせて編集してください）。
 
 主な検証コマンドは [AGENTS.md](AGENTS.md) にまとまっています。変更範囲に応じて以下も確認してください。
 

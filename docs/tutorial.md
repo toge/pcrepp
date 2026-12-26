@@ -25,7 +25,6 @@ vcpkg の場合は依存に `pcrepp` を追加してください。`add_subdirec
 
 ```cpp
 #include "pcrepp.hpp"
-#include <format>
 #include <iostream>
 
 int main() {
@@ -60,7 +59,7 @@ int main() {
 `find_all()` はマッチを遅延列挙する range を返します。
 
 ```cpp
-auto ctx_res = pcrepp::context<>::create(R"((?<key>\w+):(?<value>\d+))");
+auto ctx_res = pcrepp::context<>::create(R"((?<key>\w+):\s*(?<value>\d+))");
 auto const& ctx = *ctx_res;
 
 auto range = ctx.find_all("apple: 100, banana: 200");
@@ -78,7 +77,7 @@ if (not range) {
 
 ## 3. 置換する
 
-文字列による置換と、ラムダ式による動的置換の両方をサポートします。
+文字列による置換と、ラムダ式による動的置換の両方をサポートします。動的置換で `std::format` を使う場合は `<format>` をインクルードしてください。
 
 ```cpp
 auto ctx_res = pcrepp::context<>::create(R"((?<key>\w+):(?<value>\d+))");
@@ -117,7 +116,7 @@ if (auto parts = ctx.split("a, b, c"); parts) {
 
 ## 5. NTTP API でコンパイル時パターンを指定する
 
-パターンをテンプレート引数として渡すと、パターンのキャッシュや型付き取得を簡潔に書けます。
+パターンをテンプレート引数として渡すと、パターンのキャッシュや構造化束縛・名前付き取得を簡潔に書けます。
 
 ```cpp
 auto res = pcrepp::find<R"((?<key>\w+):(?<value>\d+))">("age:30");
@@ -155,13 +154,13 @@ if (not bad) {
   std::cerr << bad.error() << '\n'; // オフセットと PCRE2 のエラーメッセージ
 }
 
-auto ctx_res = pcrepp::context<>::create(R"((a+)+b)");
+auto ctx_res = pcrepp::context<>::create(R"((*NO_START_OPT)(a+)+b)");
 if (ctx_res) {
   auto& ctx = *ctx_res;
   ctx.set_match_limit(10'000); // 必要に応じて PCRE2 の制限を設定
   auto r = ctx.find("aaaaaaaaaaaaaaaaaaaaaaaa!");
   if (not r) {
-    std::cerr << r.error() << '\n';
+    std::cerr << r.error() << '\n'; // Match error at code -47: match limit exceeded
   }
 }
 ```

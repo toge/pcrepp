@@ -18,11 +18,16 @@ body:
   - type: textarea
     id: reproduction
     attributes:
-      label: 再現手順・再現コード
-      description: 最小限の C++ コードとビルド・実行手順を記載してください
-      render: cpp
+      label: 再現手順
+      description: ビルド・実行手順や、どのような操作で再現するかを記載してください
     validations:
       required: true
+  - type: textarea
+    id: code
+    attributes:
+      label: 再現コード（任意）
+      description: 最小限の C++ コードを記載してください
+      render: cpp
   - type: input
     id: compiler_explorer
     attributes:
