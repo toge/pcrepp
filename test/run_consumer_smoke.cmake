@@ -1,3 +1,5 @@
+cmake_minimum_required(VERSION 3.25)
+
 if(NOT DEFINED VCPKG_TOOLCHAIN_FILE OR VCPKG_TOOLCHAIN_FILE STREQUAL "")
   message(FATAL_ERROR "VCPKG_TOOLCHAIN_FILE is required")
 endif()
@@ -50,13 +52,6 @@ set(_common_configure_args
   -DVCPKG_MANIFEST_DIR=${project_source_dir}
 )
 
-set(_consumer_configure_args
-  ${_common_configure_args}
-  -DCMAKE_DISABLE_FIND_PACKAGE_Catch2=TRUE
-  -DCMAKE_DISABLE_FIND_PACKAGE_benchmark=TRUE
-  -DCMAKE_DISABLE_FIND_PACKAGE_ctre=TRUE
-)
-
 execute_process(
   COMMAND ${CMAKE_COMMAND}
     -S ${project_source_dir}
@@ -70,6 +65,24 @@ execute_process(
 )
 assert_cache_value("${alias_case1_build_dir}/CMakeCache.txt" "PCREPP_BUILD_TESTS" "OFF")
 
+# デフォルト manifest が実行時依存のみをインストールすることを確認する
+set(_status_file "${alias_case1_build_dir}/vcpkg_installed/vcpkg/status")
+if(NOT EXISTS "${_status_file}")
+  message(FATAL_ERROR "vcpkg status file not found: ${_status_file}")
+endif()
+file(STRINGS "${_status_file}" _status_lines REGEX "^Package: ")
+string(REPLACE "Package: " "" _status_packages "${_status_lines}")
+foreach(_required IN ITEMS pcre2 fast-float)
+  if(NOT _required IN_LIST _status_packages)
+    message(FATAL_ERROR "Required runtime dependency '${_required}' is not installed")
+  endif()
+endforeach()
+foreach(_dev IN ITEMS catch2 frozenchars glaze ctre benchmark)
+  if(_dev IN_LIST _status_packages)
+    message(FATAL_ERROR "Default vcpkg manifest installed dev-only dependency '${_dev}'")
+  endif()
+endforeach()
+
 execute_process(
   COMMAND ${CMAKE_COMMAND}
     -S ${project_source_dir}
@@ -78,6 +91,7 @@ execute_process(
     -DBUILD_TEST=OFF
     -DPCREPP_BUILD_BENCHMARKS=OFF
     -DBUILD_BENCH=OFF
+    -DVCPKG_MANIFEST_FEATURES=tests
     ${_common_configure_args}
   COMMAND_ERROR_IS_FATAL ANY
 )
@@ -90,6 +104,7 @@ execute_process(
     -DBUILD_TEST=ON
     -DPCREPP_BUILD_BENCHMARKS=OFF
     -DBUILD_BENCH=OFF
+    -DVCPKG_MANIFEST_FEATURES=tests
     ${_common_configure_args}
   COMMAND_ERROR_IS_FATAL ANY
 )
@@ -118,7 +133,7 @@ execute_process(
     -B ${alias_subproject_build_dir}
     -DBUILD_TEST=ON
     -DBUILD_BENCH=ON
-    ${_consumer_configure_args}
+    ${_common_configure_args}
   COMMAND_ERROR_IS_FATAL ANY
 )
 assert_cache_value("${alias_subproject_build_dir}/CMakeCache.txt" "PCREPP_BUILD_TESTS" "OFF")
@@ -134,7 +149,7 @@ execute_process(
     -DPCREPP_CONSUMER_USE_INSTALLED=OFF
     -DPCREPP_BUILD_TESTS=OFF
     -DPCREPP_BUILD_BENCHMARKS=OFF
-    ${_consumer_configure_args}
+    ${_common_configure_args}
   COMMAND_ERROR_IS_FATAL ANY
 )
 execute_process(
@@ -154,7 +169,7 @@ execute_process(
     -DPCREPP_BUILD_BENCHMARKS=OFF
     -DWITH_CTRE=OFF
     -DCMAKE_INSTALL_PREFIX=${install_prefix}
-    ${_consumer_configure_args}
+    ${_common_configure_args}
   COMMAND_ERROR_IS_FATAL ANY
 )
 execute_process(

@@ -55,6 +55,7 @@ jobs:
         run: |
           cmake -B build -S . -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE=$HOME/vcpkg/scripts/buildsystems/vcpkg.cmake \
+            -DVCPKG_MANIFEST_FEATURES=tests \
             -DPCREPP_ENABLE_CONSUMER_SMOKE=ON
 
       - name: Build
@@ -81,9 +82,9 @@ jobs:
           path: |
             ~/vcpkg
             build/vcpkg_installed
-          key: ${{ runner.os }}-fedora-44-vcpkg-${{ hashFiles('vcpkg.json') }}
+          key: ${{ runner.os }}-fedora-44-ctre-glaze-vcpkg-${{ hashFiles('vcpkg.json') }}
           restore-keys: |
-            ${{ runner.os }}-fedora-44-vcpkg-
+            ${{ runner.os }}-fedora-44-ctre-glaze-vcpkg-
 
       - name: Install vcpkg
         run: |
@@ -96,7 +97,8 @@ jobs:
         run: |
           cmake -B build -S . -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE=$HOME/vcpkg/scripts/buildsystems/vcpkg.cmake \
-            -DWITH_CTRE=ON -DWITH_GLAZE=ON
+            -DVCPKG_MANIFEST_FEATURES="tests;benchmarks;glaze" \
+            -DPCREPP_BUILD_BENCHMARKS=ON -DWITH_CTRE=ON -DWITH_GLAZE=ON
 
       - name: Build
         run: cmake --build build
@@ -129,7 +131,7 @@ jobs:
         shell: cmd
 
       - name: Configure
-        run: cmake -B build -S . -DCMAKE_TOOLCHAIN_FILE=C:\vcpkg\scripts\buildsystems\vcpkg.cmake
+        run: cmake -B build -S . -DCMAKE_TOOLCHAIN_FILE=C:\vcpkg\scripts\buildsystems\vcpkg.cmake -DVCPKG_MANIFEST_FEATURES=tests
 
       - name: Build
         run: cmake --build build --config Release
@@ -181,6 +183,7 @@ jobs:
         run: |
           cmake -B build -S . -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE=$HOME/vcpkg/scripts/buildsystems/vcpkg.cmake \
+            -DVCPKG_MANIFEST_FEATURES=tests \
             -DCMAKE_C_COMPILER=clang \
             -DCMAKE_CXX_COMPILER=clang++
 
@@ -220,7 +223,7 @@ jobs:
           cd ~/vcpkg && (git fetch --unshallow || true) && git pull && ./bootstrap-vcpkg.sh
 
       - name: Configure
-        run: cmake -B build -S . -G Ninja -DCMAKE_TOOLCHAIN_FILE=$HOME/vcpkg/scripts/buildsystems/vcpkg.cmake
+        run: cmake -B build -S . -G Ninja -DCMAKE_TOOLCHAIN_FILE=$HOME/vcpkg/scripts/buildsystems/vcpkg.cmake -DVCPKG_MANIFEST_FEATURES=tests
 
       - name: Build
         run: cmake --build build
@@ -262,6 +265,7 @@ jobs:
           source /opt/emsdk/emsdk_env.sh
           cmake -B build -S . -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE=$HOME/vcpkg/scripts/buildsystems/vcpkg.cmake \
+            -DVCPKG_MANIFEST_FEATURES=tests \
             -DVCPKG_TARGET_TRIPLET=wasm32-emscripten \
             -DVCPKG_CHAINLOAD_TOOLCHAIN_FILE=$EMSDK/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake \
             -DCMAKE_CXX_FLAGS="-O3 -msimd128" \

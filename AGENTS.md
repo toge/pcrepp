@@ -32,7 +32,7 @@
 ./build_win64.sh          # Windows 64bit (mingw64-cmake)
 
 # CTRE 比較ベンチ付き
-cmake -B build_ctre -DCMAKE_TOOLCHAIN_FILE=$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake -DCMAKE_BUILD_TYPE=Release -DPCREPP_BUILD_BENCHMARKS=ON -DWITH_CTRE=ON
+cmake -B build_ctre -DCMAKE_TOOLCHAIN_FILE=$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake -DVCPKG_MANIFEST_FEATURES="tests;benchmarks" -DCMAKE_BUILD_TYPE=Release -DPCREPP_BUILD_BENCHMARKS=ON -DWITH_CTRE=ON
 cmake --build build_ctre --parallel
 ```
 
@@ -90,7 +90,7 @@ cd build && ctest --output-on-failure
 コンシューマ (サブプロジェクト / インストール) スモークテスト `consumer_smoke` は configure+build+install を複数回実行するため重く、既定では CTest に登録されない (CI の linux-gcc ジョブのみ実行)。手動で実行する場合:
 
 ```sh
-cmake -B build -DPCREPP_ENABLE_CONSUMER_SMOKE=ON -DCMAKE_TOOLCHAIN_FILE=$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake && cd build && ctest -R consumer_smoke --output-on-failure
+cmake -B build -DPCREPP_ENABLE_CONSUMER_SMOKE=ON -DCMAKE_TOOLCHAIN_FILE=$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake -DVCPKG_MANIFEST_FEATURES=tests && cd build && ctest -R consumer_smoke --output-on-failure
 ```
 
 NTTP 関連を触った場合は `count_capture_groups` 系の `static_assert` を含む `[capture_count]` テストと `[nttp_find]` を必ず通す。TLS/スレッド周りを触った場合は `[tls][stress]` テスト (5000 回イテレーション) を通す。
@@ -103,7 +103,7 @@ cmake --build build --target smoke_wasi_minimal && ./build/test/smoke_wasi_minim
 
 CTRE ベンチ比較経路を触った場合:
 ```sh
-cmake -B build_ctre -DCMAKE_TOOLCHAIN_FILE=$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake -DCMAKE_BUILD_TYPE=Release -DPCREPP_BUILD_BENCHMARKS=ON -DWITH_CTRE=ON
+cmake -B build_ctre -DCMAKE_TOOLCHAIN_FILE=$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake -DVCPKG_MANIFEST_FEATURES="tests;benchmarks" -DCMAKE_BUILD_TYPE=Release -DPCREPP_BUILD_BENCHMARKS=ON -DWITH_CTRE=ON
 cmake --build build_ctre --parallel && cd build_ctre && ctest --output-on-failure
 cd ..
 ```
@@ -113,7 +113,7 @@ cd ..
 `bench/` ディレクトリに Google Benchmark を使用したパフォーマンス計測があります。
 
 ```sh
-cmake -B build -DPCREPP_BUILD_BENCHMARKS=ON [-DWITH_CTRE=ON] ...
+cmake -B build -DVCPKG_MANIFEST_FEATURES="tests;benchmarks" -DPCREPP_BUILD_BENCHMARKS=ON [-DWITH_CTRE=ON] ...
 cmake --build build --parallel
 ./build/bench/bench_main                                           # 全ベンチマーク
 ./build/bench/bench_main --benchmark_filter="BM_NttpFind|BM_Jit"   # 絞り込み
