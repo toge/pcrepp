@@ -28,8 +28,9 @@
 ./build.sh static         # build_static/ に static ビルド
 
 # クロスコンパイル
-./build_mingw.sh          # MinGW64
-./build_win64.sh          # Windows 64bit (mingw64-cmake)
+./build_mingw.sh              # MinGW64 (build_mingw64/)
+./build_mingw.sh build_win64  # Windows 64bit (build_win64/)
+./build_win64.sh              # 上記 build_win64 の互換エイリアス
 
 # CTRE 比較ベンチ付き
 cmake -B build_ctre -DCMAKE_TOOLCHAIN_FILE=$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake -DVCPKG_MANIFEST_FEATURES="tests;benchmarks" -DCMAKE_BUILD_TYPE=Release -DPCREPP_BUILD_BENCHMARKS=ON -DWITH_CTRE=ON
