@@ -354,8 +354,9 @@ TEST_CASE("NTTP find_all with start offset", "[nttp_find][h19]") {
 TEST_CASE("NTTP find accepts conditional group with non-assertion condition", "[nttp_find][capture_count]") {
   auto const res = pcrepp::find<R"((?(1)(a)|(b)))">("b");
   REQUIRE(res);
-  CHECK(static_cast<bool>(*res));
-  CHECK(pcrepp::get<1>(*res) == "b");
-  CHECK(pcrepp::get<2>(*res).empty());
-  CHECK(pcrepp::get<3>(*res) == "b");
+  auto const [matched, whole, g1, g2] = *res;
+  CHECK(matched);
+  CHECK(whole == "b");
+  CHECK(g1.empty());
+  CHECK(g2 == "b");
 }
