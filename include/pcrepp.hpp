@@ -435,7 +435,8 @@ namespace detail {
       if (ch == '|') {
         if (br_overflow_depth > 0uz) {
           // オーバーフロー区間の `|` はブランチリセット外で扱う（親 (?|...) の計算に影響させない）
-        } else if (br_depth > 0uz) {
+        } else if (br_depth > 0uz && br_parens == 0uz) {
+          // (?| と同じ括弧深さの '|' でのみ分岐をリセットする
           br_max     = (br_current > br_max) ? br_current : br_max;
           br_current = 0uz;
         }
@@ -475,7 +476,7 @@ namespace detail {
               br_parens  = 0uz;
             } else {
               // ネストした内側の (?|...) の閉じ → 外側へ寄与
-              auto const outer = br_stack[br_depth - 1uz];
+              auto const outer = br_stack[br_depth];
               br_current       = outer.current + inner_caps;
               br_max           = outer.max;
               br_parens        = outer.depth;

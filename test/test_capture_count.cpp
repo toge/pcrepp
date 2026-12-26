@@ -150,4 +150,34 @@ TEST_CASE("constexpr capture group counting", "[capture_count]") {
   check_runtime(R"((?(1)(?|(a)|(b))|(c)))", 2);
   check_runtime(R"((?(*pla:(?:a))(?n)(b)|(c))(d))", 1);
   check_runtime("(?|(?(*pla:(?:a))(b))|(c)(d))", 2);
+
+  // branch reset (?|...) は同じ括弧深さの '|' でのみ番号をリセットする
+  static_assert(count_capture_groups(R"((?|(a)(?:(b)|(c))|(d)))") == 3);
+  static_assert(count_capture_groups(R"((?|(?:a(b)|(c))(d)|(e)))") == 3);
+  static_assert(count_capture_groups(R"((?|(a)(?:(b)|(c))|(d)(e)))") == 3);
+  static_assert(count_capture_groups(R"((?|(a)|(b)(?:(c)|(d)(e))))") == 4);
+  static_assert(count_capture_groups(R"((?|(?(1)(a)|(b))|(c)))") == 2);
+  static_assert(count_capture_groups(R"((?|(a)(?(1)(b)|(c))|(d)))") == 3);
+
+  check_runtime(R"((?|(a)(?:(b)|(c))|(d)))", 3);
+  check_runtime(R"((?|(?:a(b)|(c))(d)|(e)))", 3);
+  check_runtime(R"((?|(a)|(b)(?:(c)|(d)(e))))", 4);
+  check_runtime(R"((?|(?(1)(a)|(b))|(c)))", 2);
+  check_runtime(R"((?|(a)(?:(b)|(c))|(d)(e)))", 3);
+  check_runtime(R"((?|(a)(?(1)(b)|(c))|(d)))", 3);
+
+  // ネストした (?|...) の復元とネスト括弧内 '|' の組み合わせ
+  static_assert(count_capture_groups(R"((?|(?:(?|(a)|(b))|(c))|d))") == 2);
+  static_assert(count_capture_groups(R"((?|((?|(a)|(b))|(c))|(d)))") == 3);
+  static_assert(count_capture_groups(R"((?|(a)(?(1)(?|(b)|(c))|(d))|(e)))") == 3);
+  static_assert(count_capture_groups(R"((?|(a)(b)|(?|(c)|(d))))") == 2);
+  static_assert(count_capture_groups(R"((?|(a)(?|(b)|(c))|(d)))") == 2);
+  static_assert(count_capture_groups(R"((?|(a)|(?|(b)(c)|(?|(d)|(e)))))") == 2);
+
+  check_runtime(R"((?|(?:(?|(a)|(b))|(c))|d))", 2);
+  check_runtime(R"((?|((?|(a)|(b))|(c))|(d)))", 3);
+  check_runtime(R"((?|(a)(?(1)(?|(b)|(c))|(d))|(e)))", 3);
+  check_runtime(R"((?|(a)(b)|(?|(c)|(d))))", 2);
+  check_runtime(R"((?|(a)(?|(b)|(c))|(d)))", 2);
+  check_runtime(R"((?|(a)|(?|(b)(c)|(?|(d)|(e)))))", 2);
 }
