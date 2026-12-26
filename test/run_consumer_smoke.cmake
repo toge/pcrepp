@@ -32,10 +32,6 @@ set(alias_case2_build_dir "${smoke_root}/alias-case2-${smoke_key}")
 set(alias_stale_build_dir "${smoke_root}/alias-stale-${smoke_key}")
 set(alias_subproject_source_dir "${smoke_root}/alias-subproject-src-${smoke_key}")
 set(alias_subproject_build_dir "${smoke_root}/alias-subproject-build-${smoke_key}")
-set(version_check_source_dir "${smoke_root}/version-check-src-${smoke_key}")
-set(version_check_ok_build_dir "${smoke_root}/version-check-ok-${smoke_key}")
-set(version_check_old_build_dir "${smoke_root}/version-check-old-${smoke_key}")
-set(version_check_new_build_dir "${smoke_root}/version-check-new-${smoke_key}")
 
 file(REMOVE_RECURSE
   "${subproject_build_dir}"
@@ -47,10 +43,6 @@ file(REMOVE_RECURSE
   "${alias_stale_build_dir}"
   "${alias_subproject_source_dir}"
   "${alias_subproject_build_dir}"
-  "${version_check_source_dir}"
-  "${version_check_ok_build_dir}"
-  "${version_check_old_build_dir}"
-  "${version_check_new_build_dir}"
 )
 
 set(_common_configure_args
@@ -184,43 +176,6 @@ execute_process(
   COMMAND ${CMAKE_COMMAND} --build ${install_build_dir} --target install
   COMMAND_ERROR_IS_FATAL ANY
 )
-
-# インストール済みパッケージのバージョン判定を確認する
-file(MAKE_DIRECTORY "${version_check_source_dir}")
-file(WRITE "${version_check_source_dir}/CMakeLists.txt"
-  "cmake_minimum_required(VERSION 3.25)\n"
-  "project(pcrepp_version_check LANGUAGES CXX)\n"
-  "find_package(pcrepp \${PCREPP_REQUEST_VERSION} CONFIG REQUIRED)\n"
-  "if(DEFINED PCREPP_EXPECTED_VERSION AND NOT pcrepp_VERSION VERSION_EQUAL PCREPP_EXPECTED_VERSION)\n"
-  "  message(FATAL_ERROR \"Expected pcrepp_VERSION '\${PCREPP_EXPECTED_VERSION}', got '\${pcrepp_VERSION}'\")\n"
-  "endif()\n"
-)
-file(GLOB _vcpkg_installed_dirs LIST_DIRECTORIES true "${install_build_dir}/vcpkg_installed/*")
-string(JOIN ";" _version_prefix_path "${install_prefix}" ${_vcpkg_installed_dirs})
-execute_process(
-  COMMAND ${CMAKE_COMMAND}
-    -S ${version_check_source_dir}
-    -B ${version_check_ok_build_dir}
-    "-DCMAKE_PREFIX_PATH=${_version_prefix_path}"
-    -DPCREPP_REQUEST_VERSION=0.2
-    -DPCREPP_EXPECTED_VERSION=0.2.0
-  COMMAND_ERROR_IS_FATAL ANY
-)
-function(assert_pcrepp_version_rejected request_version build_dir)
-  execute_process(
-    COMMAND ${CMAKE_COMMAND}
-      -S ${version_check_source_dir}
-      -B ${build_dir}
-      "-DCMAKE_PREFIX_PATH=${_version_prefix_path}"
-      -DPCREPP_REQUEST_VERSION=${request_version}
-    RESULT_VARIABLE _result
-  )
-  if(_result EQUAL 0)
-    message(FATAL_ERROR "find_package(pcrepp ${request_version}) must be rejected")
-  endif()
-endfunction()
-assert_pcrepp_version_rejected(0.1 "${version_check_old_build_dir}")
-assert_pcrepp_version_rejected(0.3 "${version_check_new_build_dir}")
 
 execute_process(
   COMMAND ${CMAKE_COMMAND}

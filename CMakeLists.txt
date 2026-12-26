@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(pcrepp VERSION 0.2.0 LANGUAGES CXX)
+project(pcrepp LANGUAGES CXX)
 
 set(PCREPP_BUILD_TESTS_DEFAULT OFF)
 set(PCREPP_BUILD_BENCHMARKS_DEFAULT OFF)
@@ -119,15 +119,8 @@ configure_package_config_file(
     INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/pcrepp"
 )
 
-write_basic_package_version_file(
-    "${CMAKE_CURRENT_BINARY_DIR}/pcreppConfigVersion.cmake"
-    VERSION ${PROJECT_VERSION}
-    COMPATIBILITY SameMinorVersion
-)
-
 install(FILES
     "${CMAKE_CURRENT_BINARY_DIR}/pcreppConfig.cmake"
-    "${CMAKE_CURRENT_BINARY_DIR}/pcreppConfigVersion.cmake"
     DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/pcrepp"
 )
 
