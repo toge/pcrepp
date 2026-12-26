@@ -16,6 +16,19 @@ target_compile_features(smoke_wasi_minimal PRIVATE cxx_std_23)
 target_compile_options(smoke_wasi_minimal PRIVATE $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-fno-exceptions>)
 add_test(NAME smoke_wasi_minimal COMMAND smoke_wasi_minimal)
 
+# README の「使い方」完全サンプルを抽出してコンパイル・実行検証する
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/README.md")
+file(READ "${PROJECT_SOURCE_DIR}/README.md" _readme_content)
+string(FIND "${_readme_content}" "## 使い方" _usage_pos)
+string(SUBSTRING "${_readme_content}" ${_usage_pos} -1 _usage_section)
+string(REGEX MATCH "```cpp\r?\n([^`]*)\r?\n```" _readme_example_match "${_usage_section}")
+set(_readme_example_src "${CMAKE_CURRENT_BINARY_DIR}/readme_example.cpp")
+file(WRITE "${_readme_example_src}" "${CMAKE_MATCH_1}")
+add_executable(readme_example "${_readme_example_src}")
+target_link_libraries(readme_example PRIVATE pcrepp)
+target_compile_features(readme_example PRIVATE cxx_std_23)
+add_test(NAME readme_example COMMAND readme_example)
+
 # Catch2 は wasm32-wasip1 に対応していないため、wasip1 ターゲットでは
 # smoke_wasi_minimal のみビルドして early return する。
 if(CMAKE_SYSTEM_PROCESSOR STREQUAL "wasm32")
