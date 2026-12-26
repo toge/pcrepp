@@ -491,7 +491,8 @@ TEST_CASE("issue #43: replace and iterator error propagation discards partial re
     auto const result = pcrepp::replace<R"((*LIMIT_MATCH=10)z|(x+x+)+y)", "R">(input);
 
     REQUIRE_FALSE(result.has_value());
-    CHECK(result.error().find("code " + std::to_string(PCRE2_ERROR_MATCHLIMIT)) != std::string::npos);
+    // "Substitute error" ではなく高速経路 (find) のエラーであることも確認する
+    CHECK(result.error().find("Match error at code " + std::to_string(PCRE2_ERROR_MATCHLIMIT)) != std::string::npos);
   }
 
   SECTION("NTTP find_all iterator reports late match errors") {

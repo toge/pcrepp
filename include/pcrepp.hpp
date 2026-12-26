@@ -1782,10 +1782,12 @@ struct context {
   /**
    * @brief 文字列置換
    *
+   * 途中のマッチエラー時は部分結果を返さず `std::unexpected` を返す。
+   *
    * @param target 置換対象の文字列
    * @param replacement 置換後の文字列
    * @param option 置換オプション
-   * @return std::expected<std::string, std::string> 置換後の文字列
+   * @return std::expected<std::string, std::string> 置換後の文字列またはエラー
    */
   auto replace(std::string_view const target, std::string_view const replacement, unsigned int const option = PCRE2_SUBSTITUTE_GLOBAL) const -> std::expected<std::string, std::string> {
     if (not code) {
