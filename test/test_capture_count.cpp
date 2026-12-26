@@ -110,4 +110,24 @@ TEST_CASE("constexpr capture group counting", "[capture_count]") {
     "(?|(a)|(b))(?|(a)|(b))(?|(a)|(b))(?|(a)|(b))(?|(a)|(b))"  // 65
     "(?|(a)|(b))";                                               // 66
   static_assert(count_capture_groups(br66) == 66);
+
+  // 条件付きグループ (?(cond)yes|no): 条件部の (cond) はキャプチャではない。
+  // ただし (?=(a)) のようなアサーション条件内のキャプチャは数える。
+  static_assert(count_capture_groups(R"((?(1)(a)|(b)))") == 2);
+  static_assert(count_capture_groups(R"((?(DEFINE)(a))(b))") == 2);
+  static_assert(count_capture_groups(R"((?(VERSION>=10.30)(a)|(b)))") == 2);
+  static_assert(count_capture_groups(R"((?(R)(a)|(b)))") == 2);
+  static_assert(count_capture_groups(R"((?(?=(a))a|b))") == 1);
+  static_assert(count_capture_groups(R"((?(?=(a))(b)|(c)))") == 3);
+  static_assert(count_capture_groups(R"((?(?!(a))(b)|(c)))") == 3);
+  static_assert(count_capture_groups(R"((?(?<=a)(b)|(c)))") == 2);
+  static_assert(count_capture_groups(R"((?(?<!a)(b)|(c)))") == 2);
+  static_assert(count_capture_groups(R"((?(1)(?|(a)|(b))|(c)))") == 2);
+  static_assert(count_capture_groups(R"((?(1)(a)|(b))(c))") == 3);
+  static_assert(count_capture_groups(R"((?<name>x)(?(name)(a)|(b)))") == 3);
+
+  CHECK(count_capture_groups(R"((?(1)(a)|(b)))") == pcrepp::context<>::create(R"((?(1)(a)|(b)))")->capture_count());
+  CHECK(count_capture_groups(R"((?(DEFINE)(a))(b))") == pcrepp::context<>::create(R"((?(DEFINE)(a))(b))")->capture_count());
+  CHECK(count_capture_groups(R"((?(?=(a))(b)|(c)))") == pcrepp::context<>::create(R"((?(?=(a))(b)|(c)))")->capture_count());
+  CHECK(count_capture_groups(R"((?(1)(?|(a)|(b))|(c)))") == pcrepp::context<>::create(R"((?(1)(?|(a)|(b))|(c)))")->capture_count());
 }
