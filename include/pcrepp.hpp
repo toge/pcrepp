@@ -1984,7 +1984,7 @@ struct nttp_match_result {
   }
 
   template <fixed_string Name>
-  auto get() const noexcept -> std::string_view;
+  auto get() const -> std::string_view;
 };
 
 /**
@@ -2231,7 +2231,7 @@ namespace detail {
  */
 template <fixed_string Pattern, bool UseJIT>
 template <fixed_string Name>
-auto nttp_match_result<Pattern, UseJIT>::get() const noexcept -> std::string_view {
+auto nttp_match_result<Pattern, UseJIT>::get() const -> std::string_view {
   if (not matched) {
     return {};
   }

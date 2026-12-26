@@ -41,11 +41,12 @@ TEST_CASE("nttp find_all works with transformed FrozenString pattern", "[nttp][f
 }
 
 TEST_CASE("error-returning frozenchars APIs are not noexcept", "[nttp][frozenchars][noexcept]") {
-  static constexpr auto kPat = R"(a)"_fs;
-  static_assert(not noexcept(pcrepp::find_frozen<kPat>(std::string_view{"a"})));
-  static_assert(not noexcept(pcrepp::find_all_frozen<kPat>(std::string_view{"a"})));
-  static_assert(not noexcept(pcrepp::find<kPat>(std::string_view{"a"})));
-  static_assert(not noexcept(pcrepp::find_all<kPat>(std::string_view{"a"})));
+  static constexpr auto pat    = R"(a)"_fs;
+  auto const            target = std::string_view{"a"};
+  static_assert(not noexcept(pcrepp::find_frozen<pat>(target)));
+  static_assert(not noexcept(pcrepp::find_all_frozen<pat>(target)));
+  static_assert(not noexcept(pcrepp::find<pat>(target)));
+  static_assert(not noexcept(pcrepp::find_all<pat>(target)));
   SUCCEED();
 }
 
