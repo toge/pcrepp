@@ -828,20 +828,31 @@ namespace detail {
   }
 
   /**
-   * @brief pcre2_next_match() の戻り値を解釈する
+   * @brief pcre2_next_match() の戻り値コードを解釈する
    * @return 次のマッチあり = true、なし = false、負のエラーコード = unexpected
    */
-  inline auto next_match(pcre2_match_data* const md, PCRE2_SIZE& next_pos, uint32_t& next_options) -> std::expected<bool, std::string> {
-    auto const rc = pcre2_next_match(md, &next_pos, &next_options);
+  inline auto interpret_next_match_rc(int const rc) -> std::expected<bool, std::string> {
     if (rc > 0) {
       return true;
     }
     if (rc == 0) {
       return false;
     }
-    auto msg = std::array<PCRE2_UCHAR8, 256uz>{};
-    pcre2_get_error_message(rc, msg.data(), msg.size());
-    return std::unexpected{"Next match error (code " + std::to_string(rc) + "): " + reinterpret_cast<char const*>(msg.data())};
+    auto       msg  = std::array<PCRE2_UCHAR8, 256uz>{};
+    auto const mrc  = pcre2_get_error_message(rc, msg.data(), msg.size());
+    auto const text = (mrc >= 0) ? std::string{reinterpret_cast<char const*>(msg.data())} : std::string{"Unknown error"};
+    return std::unexpected{"Next match error (code " + std::to_string(rc) + "): " + text};
+  }
+
+  /**
+   * @brief pcre2_next_match() を呼び出して戻り値を解釈する
+   * @return 次のマッチあり = true、なし = false、エラー = unexpected
+   */
+  inline auto next_match(pcre2_match_data* const md, PCRE2_SIZE& next_pos, uint32_t& next_options) -> std::expected<bool, std::string> {
+    if (not md) {
+      return std::unexpected{"Match data is null."};
+    }
+    return interpret_next_match_rc(pcre2_next_match(md, &next_pos, &next_options));
   }
 }  // namespace detail
 
@@ -2819,7 +2830,10 @@ inline iterator<UseJIT, JITFlags>::iterator(context<UseJIT, JITFlags> const* con
         if (error_ref) {
           *error_ref = next_state.error();
         }
-        is_end = true;
+        result.clear_match();
+        has_next     = false;
+        next_options = 0u;
+        is_end       = true;
       } else {
         has_next     = *next_state;
         next_offset  = static_cast<size_t>(next_pos);
@@ -2851,7 +2865,10 @@ inline auto iterator<UseJIT, JITFlags>::operator++() -> iterator& {
         if (error_ref) {
           *error_ref = next_state.error();
         }
-        is_end = true;
+        result.clear_match();
+        has_next     = false;
+        next_options = 0u;
+        is_end       = true;
       } else {
         has_next     = *next_state;
         next_offset  = static_cast<size_t>(transition_offset);
