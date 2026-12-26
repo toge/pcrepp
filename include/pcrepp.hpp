@@ -1073,10 +1073,11 @@ struct match_result {
 
   // イテレーション対応
   struct group_iterator {
-    using iterator_category = std::forward_iterator_tag;
+    using iterator_concept  = std::forward_iterator_tag;
+    using iterator_category = std::input_iterator_tag;
     using value_type        = std::string_view;
     using difference_type   = std::ptrdiff_t;
-    using pointer           = value_type*;
+    using pointer           = void;
     using reference         = value_type;
 
     match_result const* res   = nullptr;

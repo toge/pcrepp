@@ -2,6 +2,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <concepts>
 #include <iterator>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <vector>
@@ -22,9 +23,13 @@ TEST_CASE("match_result out-of-range access returns empty", "[match_result][oob]
 }
 
 TEST_CASE("match_result group_iterator satisfies forward_iterator", "[match_result][iterator]") {
-  using It = pcrepp::match_result::group_iterator;
-  static_assert(std::forward_iterator<It>);
-  static_assert(std::same_as<std::iterator_traits<It>::reference, decltype(*std::declval<It>())>);
+  using group_iter = pcrepp::match_result::group_iterator;
+  static_assert(std::forward_iterator<group_iter>);
+  static_assert(std::ranges::forward_range<pcrepp::match_result>);
+  static_assert(std::same_as<std::iterator_traits<group_iter>::reference, decltype(*std::declval<group_iter>())>);
+  static_assert(std::same_as<std::iterator_traits<group_iter>::iterator_category, std::input_iterator_tag>);
+  static_assert(std::same_as<std::iterator_traits<group_iter>::pointer, void>);
+  static_assert(std::same_as<std::iter_reference_t<group_iter>, std::iterator_traits<group_iter>::reference>);
 
   auto const ctx = pcrepp::context<>::create(R"((\w+):(\d+))").value();
   auto const res = ctx.find("age:30");
@@ -32,7 +37,7 @@ TEST_CASE("match_result group_iterator satisfies forward_iterator", "[match_resu
   REQUIRE(*res);
 
   auto it = res->begin();
-  std::iterator_traits<It>::reference ref = *it;
+  std::iterator_traits<group_iter>::reference const ref = *it;
   CHECK(ref == "age:30");
   CHECK(*it++ == "age:30");  // 後置インクリメント
   CHECK(*it == "age");
