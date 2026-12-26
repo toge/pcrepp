@@ -1818,6 +1818,11 @@ struct context {
 
   /**
    * @brief ラムダ式を用いた動的置換 (C7: expected 統一版)
+   *
+   * 途中のマッチ・イテレーションエラー時は、それまでに処理したマッチ分も含めて
+   * 全体を `std::unexpected` として返し、部分的な置換結果は返さない。
+   * エラー発生前のマッチについては callback が既に呼ばれている場合があるが、その結果は破棄される。
+   *
    * @param target 対象文字列
    * @param callback マッチ結果を受け取り置換後の文字列を返す関数
    * @return std::expected<std::string, std::string> 置換後の文字列またはエラー
@@ -1870,7 +1875,8 @@ struct context {
   /**
    * @brief ラムダ式を用いた動的置換（互換エイリアス）
    *
-   * `replace(target, callback)` に委譲する。戻り値は `replace()` と同じく `std::expected`。
+   * `replace(target, callback)` に委譲する。戻り値は `replace()` と同じく `std::expected` で、
+   * エラー時は部分結果を返さず `std::unexpected` を返す。
    *
    * @param target 対象文字列
    * @param callback マッチ結果を受け取り置換後の文字列を返す関数

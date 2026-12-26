@@ -423,6 +423,47 @@ TEST_CASE("issue #4: string replace and callback replace apply match limits cons
   }
 }
 
+TEST_CASE("issue #43: replace callback discards partial results on error", "[replace][error][iteration][issue43]") {
+  SECTION("late iteration error discards previous callback results") {
+    auto ctx = pcrepp::context<>::create(R"(z|(x+x+)+y)").value();
+    ctx.set_match_limit(10u);
+    auto const input = "z " + std::string(12uz, 'x');
+    auto       calls = 0uz;
+
+    auto const result = ctx.replace(input, [&](pcrepp::match_result const&) -> std::string {
+      ++calls;
+      return "R";
+    });
+
+    REQUIRE_FALSE(result.has_value());
+    CHECK(calls == 1uz);
+    CHECK(result.error().find("code " + std::to_string(PCRE2_ERROR_MATCHLIMIT)) != std::string_view::npos);
+  }
+
+  SECTION("initial match error does not invoke callback") {
+    auto const ctx   = pcrepp::context<>::create(R"(.)", PCRE2_UTF).value();
+    auto const input = std::string_view{"\xff", 1uz};
+    auto       calls = 0uz;
+
+    auto const result = ctx.replace(input, [&](pcrepp::match_result const&) -> std::string {
+      ++calls;
+      return "R";
+    });
+
+    REQUIRE_FALSE(result.has_value());
+    CHECK(calls == 0uz);
+    CHECK_FALSE(result.error().empty());
+  }
+
+  SECTION("NTTP replace propagates late match errors as unexpected") {
+    auto const input  = "z " + std::string(12uz, 'x');
+    auto const result = pcrepp::replace<R"((*LIMIT_MATCH=10)z|(x+x+)+y)">(input, "R");
+
+    REQUIRE_FALSE(result.has_value());
+    CHECK(result.error().find("code " + std::to_string(PCRE2_ERROR_MATCHLIMIT)) != std::string::npos);
+  }
+}
+
 TEST_CASE("review: caller match options survive JIT dispatch", "[review][jit][options]") {
   auto const jit   = pcrepp::context<true>::create("^abc").value();
   auto const nojit = pcrepp::context<false>::create("^abc").value();
