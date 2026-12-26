@@ -8,7 +8,7 @@
  *   3. pcrepp::context<false>::find() — runtime PCRE2 without JIT
  *
  * Build:
- *   cmake -B build -DPCREPP_BUILD_BENCHMARKS=ON ...
+ *   cmake -B build -DVCPKG_MANIFEST_FEATURES="tests;benchmarks" -DPCREPP_BUILD_BENCHMARKS=ON ...
  *   cmake --build build --parallel
  *   ./build/bench/bench_main --benchmark_filter="BM_NttpFind|BM_JitFind|..."
  *

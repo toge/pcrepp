@@ -63,15 +63,23 @@ execute_process(
 )
 assert_cache_value("${alias_case1_build_dir}/CMakeCache.txt" "PCREPP_BUILD_TESTS" "OFF")
 
-# デフォルト manifest がテスト/ベンチ専用依存をインストールしないことを確認する
-set(_dev_dep_leaks "")
-foreach(_dep IN ITEMS catch2 frozenchars glaze ctre benchmark)
-  file(GLOB _found "${alias_case1_build_dir}/vcpkg_installed/*/share/${_dep}")
-  list(APPEND _dev_dep_leaks ${_found})
-endforeach()
-if(_dev_dep_leaks)
-  message(FATAL_ERROR "Default vcpkg manifest installed dev-only dependencies: ${_dev_dep_leaks}")
+# デフォルト manifest が実行時依存のみをインストールすることを確認する
+set(_status_file "${alias_case1_build_dir}/vcpkg_installed/vcpkg/status")
+if(NOT EXISTS "${_status_file}")
+  message(FATAL_ERROR "vcpkg status file not found: ${_status_file}")
 endif()
+file(STRINGS "${_status_file}" _status_lines REGEX "^Package: ")
+string(REPLACE "Package: " "" _status_packages "${_status_lines}")
+foreach(_required IN ITEMS pcre2 fast-float)
+  if(NOT _required IN_LIST _status_packages)
+    message(FATAL_ERROR "Required runtime dependency '${_required}' is not installed")
+  endif()
+endforeach()
+foreach(_dev IN ITEMS catch2 frozenchars glaze ctre benchmark)
+  if(_dev IN_LIST _status_packages)
+    message(FATAL_ERROR "Default vcpkg manifest installed dev-only dependency '${_dev}'")
+  endif()
+endforeach()
 
 execute_process(
   COMMAND ${CMAKE_COMMAND}

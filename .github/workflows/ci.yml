@@ -82,9 +82,9 @@ jobs:
           path: |
             ~/vcpkg
             build/vcpkg_installed
-          key: ${{ runner.os }}-fedora-44-vcpkg-${{ hashFiles('vcpkg.json') }}
+          key: ${{ runner.os }}-fedora-44-ctre-glaze-vcpkg-${{ hashFiles('vcpkg.json') }}
           restore-keys: |
-            ${{ runner.os }}-fedora-44-vcpkg-
+            ${{ runner.os }}-fedora-44-ctre-glaze-vcpkg-
 
       - name: Install vcpkg
         run: |
@@ -98,7 +98,7 @@ jobs:
           cmake -B build -S . -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE=$HOME/vcpkg/scripts/buildsystems/vcpkg.cmake \
             -DVCPKG_MANIFEST_FEATURES="tests;benchmarks;glaze" \
-            -DWITH_CTRE=ON -DWITH_GLAZE=ON
+            -DPCREPP_BUILD_BENCHMARKS=ON -DWITH_CTRE=ON -DWITH_GLAZE=ON
 
       - name: Build
         run: cmake --build build
