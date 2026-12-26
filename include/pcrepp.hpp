@@ -476,7 +476,7 @@ namespace detail {
               br_parens  = 0uz;
             } else {
               // ネストした内側の (?|...) の閉じ → 外側へ寄与
-              auto const outer = br_stack[br_depth - 1uz];
+              auto const outer = br_stack[br_depth];
               br_current       = outer.current + inner_caps;
               br_max           = outer.max;
               br_parens        = outer.depth;
