@@ -136,6 +136,7 @@ TEST_CASE("constexpr capture group counting", "[capture_count]") {
   static_assert(count_capture_groups(R"((?(*pla:(?:a))(?n)(b)|(c))(d))") == 1);
   static_assert(count_capture_groups(R"((?(*pla:\))(?n)(b)|(c))(d))") == 1);
   static_assert(count_capture_groups(R"((?(1)") == 0);
+  static_assert(count_capture_groups("(?(") == 0);
 
   auto const check_runtime = [](std::string_view const pat, size_t const expected) {
     auto const ctx = pcrepp::context<>::create(pat);

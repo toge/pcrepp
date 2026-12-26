@@ -630,8 +630,9 @@ namespace detail {
       } else {
         // (?(cond)...) の非アサーション条件は番号/名前等の参照でありキャプチャではない。
         // 条件部の ')' まで読み飛ばし、`(?(` の group_depth だけを残す。
-        // アサーション条件 (?=(...)) や (*pla:...) 等は内部のキャプチャを数えるため通常どおり走査する。
-        if (i + 3uz < pattern.size() && pattern[i + 2uz] == '(' && pattern[i + 3uz] != '?' && pattern[i + 3uz] != '*') {
+        // アサーション条件 (?=(...)) は内部のキャプチャを数えるため通常どおり走査する。
+        // (*pla:...) 等は (*VERB) 経路へ渡し、条件部の括弧深度を崩さないようにする。
+        if (i + 2uz < pattern.size() && pattern[i + 2uz] == '(' && (i + 3uz >= pattern.size() || (pattern[i + 3uz] != '?' && pattern[i + 3uz] != '*'))) {
           auto closed = false;
           for (auto j = i + 3uz; j < pattern.size(); ++j) {
             if (pattern[j] == ')') {
