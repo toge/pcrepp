@@ -1,0 +1,55 @@
+name: Bug report
+description: 不具合・クラッシュ・予期しない動作を報告する
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        再現コードと環境をできるだけ具体的に記載してください。
+        セキュリティ上の問題は公開 Issue にせず、[SECURITY.md](https://github.com/toge/pcrepp/blob/main/SECURITY.md) の手順に従ってください。
+  - type: textarea
+    id: summary
+    attributes:
+      label: 概要
+      description: 何が起きているか簡潔に説明してください
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: 再現手順・再現コード
+      description: 最小限の C++ コードとビルド・実行手順を記載してください
+      render: cpp
+    validations:
+      required: true
+  - type: input
+    id: compiler_explorer
+    attributes:
+      label: Compiler Explorer リンク（任意）
+      description: 再現を共有できる場合は URL を記載してください
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期待する結果
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 実際の結果
+      description: エラーメッセージ、コンパイラ出力、クラッシュ内容などを記載してください
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 環境
+      description: "例: GCC 16.2 / PCRE2 10.50 / Fedora 44 / pcrepp のコミット"
+    validations:
+      required: true
+  - type: textarea
+    id: additional
+    attributes:
+      label: 補足情報
+      description: 試した回避策や関連 Issue など

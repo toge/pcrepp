@@ -1,0 +1,28 @@
+name: Documentation
+description: ドキュメントの誤り・不足・改善を報告する
+title: "[documentation] "
+labels: ["documentation"]
+body:
+  - type: input
+    id: location
+    attributes:
+      label: 対象ファイル・箇所
+      description: "例: README.md の API リファレンス / docs/tutorial.md"
+    validations:
+      required: true
+  - type: textarea
+    id: issue
+    attributes:
+      label: 問題点
+      description: 誤っている点、古い記述、分かりにくい点を説明してください
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: 改善案
+      description: 具体的な修正案や追加してほしい内容があれば記載してください
+  - type: textarea
+    id: additional
+    attributes:
+      label: 補足情報

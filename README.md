@@ -1,6 +1,27 @@
 # pcrepp
 
-`pcrepp` は、PCRE2 (Perl Compatible Regular Expressions) を C++ で直感的に扱うためのモダンなヘッダーオンリーラッパーライブラリです。
+[![CI](https://github.com/toge/pcrepp/actions/workflows/ci.yml/badge.svg)](https://github.com/toge/pcrepp/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+![C++23](https://img.shields.io/badge/C%2B%2B-23-blue.svg)
+
+PCRE2 (Perl Compatible Regular Expressions) の全機能を、C++23 の `std::expected` ベース API で型安全に扱うヘッダーオンリーラッパーです。例外なしビルド (`-fno-exceptions`) に対応し、NTTP によるコンパイル時パターン指定とプロセス内キャッシュを備えます。
+
+```cpp
+#include "pcrepp.hpp"
+#include <iostream>
+
+int main() {
+  auto const res = pcrepp::find<R"((?<key>\w+):(?<value>\d+))">("age:30");
+  if (res && *res) {
+    std::cout << (*res).get<"key">() << " = " << (*res).get<"value">() << "\n";
+  }
+}
+```
+
+- チュートリアル: [docs/tutorial.md](docs/tutorial.md)
+- API リファレンス: [API リファレンス](#api-リファレンス)
+- オンライン実行: [Compiler Explorer の PCRE2 実行例](https://godbolt.org/z/93M4z771Y)（pcrepp は PCRE2 10.49+ 必須のため、CE の PCRE2 が更新され次第 pcrepp 本体のデモを追加予定。リンク先に同等の pcrepp コードを併記）
+- 貢献ガイド: [CONTRIBUTING.md](CONTRIBUTING.md)
 
 ## 特徴
 
