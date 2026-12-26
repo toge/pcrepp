@@ -180,7 +180,7 @@ auto main() -> int {
   // 3. ラムダ式を用いた動的置換
   std::cout << "\n--- Dynamic Replacement (Lambda) ---\n";
   auto dynamic_res = ctx.replace(target, [](auto const& res) {
-    auto value = res.get<int>("value");
+    auto const value = res.template get<int>("value");
     return std::format("{}({} USD)", res["name"], value / 100);
   });
   if (not dynamic_res) {
