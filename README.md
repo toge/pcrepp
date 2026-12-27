@@ -60,6 +60,36 @@ target_link_libraries(your_target PRIVATE pcrepp::pcrepp)
 
 `add_subdirectory` / FetchContent 利用時は `PCREPP_BUILD_TESTS=OFF`・`PCREPP_BUILD_BENCHMARKS=OFF` が既定です（トップレベル時のみテスト既定 ON）。必要に応じて明示的に切り替えてください。
 
+### ソースからビルド・テストする場合
+
+依存は vcpkg で取得します。トップレベルビルドではテストが既定で有効なため、テスト用の manifest feature `tests` を有効にして構成します。
+
+```sh
+export VCPKG_ROOT=/path/to/vcpkg
+cmake -B build -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+  -DVCPKG_MANIFEST_FEATURES=tests
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+```
+
+ベンチマークもビルドする場合は、`benchmarks` feature に加えて `-DPCREPP_BUILD_BENCHMARKS=ON` を指定します（Glaze 連携を試す場合は `glaze` feature も追加し、`-DWITH_GLAZE=ON` を指定してください）。
+
+```sh
+cmake -B build-bench -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+  -DVCPKG_MANIFEST_FEATURES="tests;benchmarks" \
+  -DCMAKE_BUILD_TYPE=Release -DPCREPP_BUILD_BENCHMARKS=ON
+cmake --build build-bench --parallel
+```
+
+テスト・ベンチマークをビルドせずライブラリだけを構成する場合は、トップレベルではテストが既定で有効なため `PCREPP_BUILD_TESTS=OFF` を明示します（`PCREPP_BUILD_BENCHMARKS` は既定 OFF ですが、別用途の build ディレクトリを再利用する場合は明示指定が安全です）。
+
+```sh
+cmake -B build-lib -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+  -DPCREPP_BUILD_TESTS=OFF -DPCREPP_BUILD_BENCHMARKS=OFF
+```
+
+開発環境や検証コマンドの詳細は [CONTRIBUTING.md](CONTRIBUTING.md) を参照してください。
+
 ## API リファレンス
 
 ### `pcrepp::context<UseJIT, JITFlags>`
