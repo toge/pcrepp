@@ -1700,9 +1700,10 @@ struct context {
    *
    */
   void release() noexcept {
-    code = nullptr;
+    code                        = nullptr;
     code_owner.reset();
-    has_pattern_limits_ = false;
+    has_pattern_limits_         = false;
+    match_context_alloc_failed_ = false;
   }
 
   /**
@@ -1878,12 +1879,14 @@ struct context {
   /// inline 制限はコンパイル済みコードに焼き込まれているため解除できない。
   /// (*LIMIT_DEPTH=...) / (*LIMIT_HEAP=...) を含む場合は JIT 非対応のため、
   /// clear_limits() 後もインタプリタで実行される。
+  /// match context 生成失敗 (OOM) のラッチも解除するため、その後の再試行が可能になる。
   auto clear_limits() noexcept -> context& {
     if (match_ctx) {
       pcre2_match_context_free(match_ctx);
       match_ctx = nullptr;
     }
-    has_match_context_limits_ = false;
+    has_match_context_limits_   = false;
+    match_context_alloc_failed_ = false;
     return *this;
   }
 
