@@ -829,13 +829,15 @@ namespace detail {
   struct match_error_state {
     std::atomic<std::string*> message{nullptr};
 
-    match_error_state()                                     = default;
-    match_error_state(match_error_state const&)             = delete;
+    match_error_state()                                            = default;
+    match_error_state(match_error_state const&)                    = delete;
+    match_error_state(match_error_state&&)                         = delete;
     auto operator=(match_error_state const&) -> match_error_state& = delete;
+    auto operator=(match_error_state&&) -> match_error_state&      = delete;
     ~match_error_state() { delete message.load(std::memory_order_relaxed); }
 
     auto set(std::string_view const msg) -> void {
-      if (message.load(std::memory_order_relaxed) != nullptr) {
+      if (msg.empty() || message.load(std::memory_order_relaxed) != nullptr) {
         return;
       }
       auto* p        = new std::string{msg};
@@ -1357,7 +1359,9 @@ struct match_range : std::ranges::view_interface<match_range<UseJIT, JITFlags>> 
         first(std::move(f)),
         last(std::move(l)) {
     first.error_state = error_state;
-    last.error_state  = error_state;
+    if (not last.is_end) {
+      last.error_state = error_state;
+    }
   }
   match_range(context<UseJIT, JITFlags> const& c, std::string_view const target, unsigned int const option, size_t const start)
       : error_state(std::make_shared<detail::match_error_state>()),

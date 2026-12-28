@@ -2,8 +2,10 @@
 #include <catch2/catch_test_macros.hpp>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <vector>
+#if !defined(__EMSCRIPTEN__) && !defined(__wasi__)
+#include <thread>
+#endif
 
 TEST_CASE("issue #53: iterator keeps error state alive after temporary range is destroyed", "[issue53][iteration]") {
   auto ctx = pcrepp::context<>::create(R"(a|((b+)+c))").value();
