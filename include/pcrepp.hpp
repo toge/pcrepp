@@ -973,18 +973,25 @@ namespace detail {
     }
   };
 
+#ifdef PCREPP_ENABLE_TEST_HOOKS
   using match_context_factory_fn = pcre2_match_context* (*)() noexcept;
 
   /// @brief テスト用フック: 非 null の場合は match context 生成に使用する (通常は nullptr)
   inline std::atomic<match_context_factory_fn> match_context_factory{nullptr};
 
-  /// @brief match context を生成する (OOM 時は nullptr)
+  /// @brief match context を生成する (テストフックで差し替え可能、OOM 時は nullptr)
   inline auto create_match_context() noexcept -> pcre2_match_context* {
     if (auto const factory = match_context_factory.load(std::memory_order_acquire)) {
       return factory();
     }
     return pcre2_match_context_create(nullptr);
   }
+#else
+  /// @brief match context を生成する (OOM 時は nullptr)
+  inline auto create_match_context() noexcept -> pcre2_match_context* {
+    return pcre2_match_context_create(nullptr);
+  }
+#endif
 
   inline auto checked_ovector_view(size_t const* const ovector, size_t const ovector_count, size_t const index, std::string_view const target) noexcept -> std::string_view {
     if (not ovector || index >= ovector_count) {
