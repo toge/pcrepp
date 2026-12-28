@@ -2,13 +2,8 @@
 
 BUILD_DIR="${1:-build_mingw64}"
 
-if [ "$(uname -m)" == "aarch64" ]; then
-    export CXXFLAG="-O3 -mcpu=native"
-    export CFLAG="-O3 -mcpu=native"
-else
-    export CXXFLAG="-O3 -march=native"
-    export CFLAG="-O3 -march=native"
-fi
+export CXXFLAG="-O3"
+export CFLAG="-O3"
 
 export VCPKG_ROOT=$(readlink -f ~/vm/vcpkg)
 export VCPKG_OVERLAY_PORTS="${VCPKG_ROOT}/ports"
