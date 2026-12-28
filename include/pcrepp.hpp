@@ -829,12 +829,13 @@ namespace detail {
    * @brief pcre2_substring_number_from_name は NUL 終端文字列を要求するため、
    *        std::string_view を内部バッファにコピーして NUL 終端したうえで呼び出す。
    *
-   * 名前が空・255 バイト超・埋め込み NUL を含む場合は PCRE2_ERROR_NOSUBSTRING (-56) を返す。
-   * PCRE2 のキャプチャ名最大長は 128 (MAX_NAME_SIZE) のため、255 バイト超は即エラーでよく、
+   * 名前が空・255 バイト超・埋め込み NUL を含む場合、または code が null の場合は
+   * PCRE2_ERROR_NOSUBSTRING (-49) を返す。
+   * PCRE2 のキャプチャ名最大長はデフォルト 128 (MAX_NAME_SIZE) のため 255 バイト上限とし、
    * noexcept 呼び出し元でヒープ確保 (std::bad_alloc) を起こさない。
    */
   inline auto lookup_named_capture(pcre2_code const* code, std::string_view const name) noexcept -> int {
-    if (name.empty() || name.size() > 255uz || name.find('\0') != std::string_view::npos) {
+    if (not code || name.empty() || name.size() > 255uz || name.find('\0') != std::string_view::npos) {
       return PCRE2_ERROR_NOSUBSTRING;
     }
     auto buf = std::array<char, 256uz>{};
