@@ -427,3 +427,53 @@ TEST_CASE("Glaze integration: error handling with NTTP", "[glaze][nttp]") {
     REQUIRE_FALSE(result.has_value());
   }
 }
+
+TEST_CASE("Glaze integration: error_on_unknown_keys reporting and zero-allocation scan", "[glaze]") {
+  SECTION("reports the first unknown capture in name table order") {
+    auto const r = pcrepp::find_as<
+      "(?<name>\\w+) (?<age>\\d+) (?<zeta>\\w+) (?<alpha>\\w+)",
+      Partial,
+      glz::opts{.error_on_unknown_keys = true}
+    >("John 30 z a");
+    REQUIRE_FALSE(r.has_value());
+    CHECK(r.error() == "unknown named capture: alpha");
+  }
+
+  SECTION("succeeds when all named captures match fields") {
+    auto const r = pcrepp::find_as<
+      "(?<name>\\w+) age (?<age>\\d+)",
+      Partial,
+      glz::opts{.error_on_unknown_keys = true}
+    >("John age 30");
+    REQUIRE(r.has_value());
+    CHECK(r->name == "John");
+    CHECK(r->age == 30);
+  }
+
+  SECTION("succeeds when the pattern has no named captures") {
+    auto const r = pcrepp::find_as<"x", Partial, glz::opts{.error_on_unknown_keys = true}>("x");
+    REQUIRE(r.has_value());
+    CHECK(r->name.empty());
+    CHECK(r->age == 0);
+  }
+
+  SECTION("handles varying name lengths and padding stride") {
+    // age (i=0), name (i=1) の既知キーを stride で通過した後、長い未知キーを検出する
+    auto const r1 = pcrepp::find_as<
+      "(?<age>\\d+)-(?<name>\\w+)-(?<z_longername>\\w+)",
+      Partial,
+      glz::opts{.error_on_unknown_keys = true}
+    >("30-John-abc");
+    REQUIRE_FALSE(r1.has_value());
+    CHECK(r1.error() == "unknown named capture: z_longername");
+
+    // 既知キー通過後、短い未知キー x (1 文字 + パディング) の NUL 終端を検出する
+    auto const r2 = pcrepp::find_as<
+      "(?<age>\\d+)-(?<name>\\w+)-(?<x>\\w+)-(?<z_longername>\\w+)",
+      Partial,
+      glz::opts{.error_on_unknown_keys = true}
+    >("30-John-abc-def");
+    REQUIRE_FALSE(r2.has_value());
+    CHECK(r2.error() == "unknown named capture: x");
+  }
+}

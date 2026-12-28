@@ -15,26 +15,39 @@ namespace pcrepp {
 
 namespace detail {
 
-/// @brief コンパイル済み正規表現から名前付きキャプチャの名前リストを取得する
-inline auto get_regex_named_captures(pcre2_code const* code) -> std::vector<std::string> {
+/// @brief コンパイル済み正規表現の名前付きキャプチャをヒープ確保なしで走査する
+///
+/// name_table のエントリは pcre2_code 内に NUL 終端文字列として格納されているため、
+/// std::string_view で直接参照できる。fn(name) が false を返すと走査を打ち切る。
+template <typename Fn>
+auto for_each_regex_named_capture(pcre2_code const* const code, Fn&& fn) -> void {
   if (not code) {
-    return {};
+    return;
   }
-  auto name_count      = uint32_t{};
-  auto name_entry_size = uint32_t{};
-  PCRE2_SPTR name_table = nullptr;
+  auto       name_count      = uint32_t{};
+  auto       name_entry_size = uint32_t{};
+  PCRE2_SPTR name_table      = nullptr;
 
-  pcre2_pattern_info(code, PCRE2_INFO_NAMECOUNT, &name_count);
-  pcre2_pattern_info(code, PCRE2_INFO_NAMEENTRYSIZE, &name_entry_size);
-  pcre2_pattern_info(code, PCRE2_INFO_NAMETABLE, &name_table);
+  if (pcre2_pattern_info(code, PCRE2_INFO_NAMECOUNT, &name_count) != 0 || name_count == 0u) {
+    return;
+  }
+  if (pcre2_pattern_info(code, PCRE2_INFO_NAMEENTRYSIZE, &name_entry_size) != 0 || pcre2_pattern_info(code, PCRE2_INFO_NAMETABLE, &name_table) != 0) {
+    return;
+  }
+  if (not name_table || name_entry_size <= 2u) {
+    return;
+  }
 
-  auto names = std::vector<std::string>{};
-  names.reserve(name_count);
+  auto const max_name_len = static_cast<size_t>(name_entry_size - 2u);
   for (auto i = 0u; i < name_count; ++i) {
-    auto const* entry = name_table + i * name_entry_size;
-    names.emplace_back(reinterpret_cast<char const*>(entry + 2));
+    auto const* const entry    = name_table + static_cast<size_t>(i) * static_cast<size_t>(name_entry_size);
+    auto const* const name_ptr = reinterpret_cast<char const*>(entry + 2);
+    auto const* const nul_pos  = std::char_traits<char>::find(name_ptr, max_name_len, '\0');
+    auto const        name_len = nul_pos ? static_cast<size_t>(nul_pos - name_ptr) : max_name_len;
+    if (not fn(std::string_view{name_ptr, name_len})) {
+      return;
+    }
   }
-  return names;
 }
 
 template <typename>
@@ -101,15 +114,20 @@ auto extract_as(match_result const& mr) -> std::expected<T, std::string> {
 
   /// error_on_unknown_keys: regex 側の named capture が struct に存在するか確認
   if constexpr (Opts.error_on_unknown_keys) {
-    auto const regex_names = detail::get_regex_named_captures(mr.get_code());
-    for (auto const& rname : regex_names) {
+    auto unknown_name = std::optional<std::string_view>{};
+    detail::for_each_regex_named_capture(mr.get_code(), [&](std::string_view const rname) {
       auto found = false;
       [&]<size_t... I>(std::index_sequence<I...>) {
         ((found = found || reflect_t::keys[I] == rname), ...);
       }(std::make_index_sequence<N>{});
       if (not found) {
-        return std::unexpected{std::string{"unknown named capture: "} + rname};
+        unknown_name = rname;
+        return false;
       }
+      return true;
+    });
+    if (unknown_name) {
+      return std::unexpected{std::string{"unknown named capture: "} + std::string{*unknown_name}};
     }
   }
 
