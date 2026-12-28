@@ -696,7 +696,7 @@ TEST_CASE("review: match_range publishes initial matching errors", "[iteration][
   }
 }
 
-TEST_CASE("review: match_range copy and move rebind matching errors", "[iteration][error]") {
+TEST_CASE("review: match_range copy and move preserve shared error state", "[iteration][error]") {
   auto const ctx = pcrepp::context<>::create(R"(.)").value();
 
   auto invalid_source = ctx.find_all("a", 0u, 2uz);
@@ -704,60 +704,42 @@ TEST_CASE("review: match_range copy and move rebind matching errors", "[iteratio
   auto const initial_error = std::string{invalid_source.error()};
 
   auto copied = invalid_source;
-  CHECK(copied.first.error_ref == &copied.m_error);
-  CHECK(copied.last.error_ref == &copied.m_error);
+  CHECK(copied.error_state == invalid_source.error_state);
+  CHECK(copied.first.error_state == copied.error_state);
+  CHECK(copied.last.error_state == nullptr);
   CHECK(copied.error() == initial_error);
 
   auto copy_assigned = decltype(invalid_source){};
   copy_assigned      = invalid_source;
-  CHECK(copy_assigned.first.error_ref == &copy_assigned.m_error);
-  CHECK(copy_assigned.last.error_ref == &copy_assigned.m_error);
+  CHECK(copy_assigned.error_state == invalid_source.error_state);
+  CHECK(copy_assigned.first.error_state == copy_assigned.error_state);
+  CHECK(copy_assigned.last.error_state == nullptr);
   CHECK(copy_assigned.error() == initial_error);
 
   auto move_source = ctx.find_all("a", 0u, 2uz);
   auto moved       = std::move(move_source);
-  CHECK(moved.first.error_ref == &moved.m_error);
-  CHECK(moved.last.error_ref == &moved.m_error);
+  CHECK(moved.first.error_state == moved.error_state);
+  CHECK(moved.last.error_state == nullptr);
   CHECK(moved.error() == initial_error);
-  CHECK(move_source.first.error_ref == &move_source.m_error);
-  CHECK(move_source.last.error_ref == &move_source.m_error);
 
   auto move_assign_source = ctx.find_all("a", 0u, 2uz);
   auto move_assigned      = decltype(move_assign_source){};
   move_assigned           = std::move(move_assign_source);
-  CHECK(move_assigned.first.error_ref == &move_assigned.m_error);
-  CHECK(move_assigned.last.error_ref == &move_assigned.m_error);
+  CHECK(move_assigned.first.error_state == move_assigned.error_state);
+  CHECK(move_assigned.last.error_state == nullptr);
   CHECK(move_assigned.error() == initial_error);
-  CHECK(move_assign_source.first.error_ref == &move_assign_source.m_error);
-  CHECK(move_assign_source.last.error_ref == &move_assign_source.m_error);
 }
 
 TEST_CASE("review: copied and moved ranges receive later iteration errors", "[iteration][error]") {
   auto ctx = pcrepp::context<>::create(R"(a|((b+)+c))").value();
   ctx.set_depth_limit(10u);
   auto const input = "a" + std::string(20uz, 'b') + 'x';
-  auto       base  = ctx.find_all(input);
-  REQUIRE(static_cast<bool>(base));
-
-  auto copied = base;
-
-  auto move_ctor_source = base;
-  auto moved            = std::move(move_ctor_source);
-
-  auto copy_assigned = decltype(base){};
-  copy_assigned      = base;
-
-  auto move_assign_source = base;
-  auto move_assigned      = decltype(base){};
-  move_assigned           = std::move(move_assign_source);
-
-  auto  self_moved = base;
-  auto* self_alias = &self_moved;
-  self_moved       = std::move(*self_alias);
 
   auto const verify_later_error = [](auto& range) {
-    CHECK(range.first.error_ref == &range.m_error);
-    CHECK(range.last.error_ref == &range.m_error);
+    REQUIRE(static_cast<bool>(range));
+    CHECK(range.error().empty());
+    CHECK(range.first.error_state == range.error_state);
+    CHECK(range.last.error_state == nullptr);
     auto it = range.begin();
     REQUIRE(it != range.end());
     CHECK((*it)[0] == "a");
@@ -767,11 +749,34 @@ TEST_CASE("review: copied and moved ranges receive later iteration errors", "[it
     CHECK(range.error().find("code " + std::to_string(PCRE2_ERROR_DEPTHLIMIT)) != std::string_view::npos);
   };
 
-  verify_later_error(copied);
-  verify_later_error(moved);
-  verify_later_error(copy_assigned);
-  verify_later_error(move_assigned);
-  verify_later_error(self_moved);
+  {
+    auto source = ctx.find_all(input);
+    auto copied = source;
+    verify_later_error(copied);
+  }
+  {
+    auto source = ctx.find_all(input);
+    auto moved  = std::move(source);
+    verify_later_error(moved);
+  }
+  {
+    auto source        = ctx.find_all(input);
+    auto copy_assigned = decltype(source){};
+    copy_assigned      = source;
+    verify_later_error(copy_assigned);
+  }
+  {
+    auto source        = ctx.find_all(input);
+    auto move_assigned = decltype(source){};
+    move_assigned      = std::move(source);
+    verify_later_error(move_assigned);
+  }
+  {
+    auto  self_moved = ctx.find_all(input);
+    auto* self_alias = &self_moved;
+    self_moved       = std::move(*self_alias);
+    verify_later_error(self_moved);
+  }
 }
 
 TEST_CASE("review: split surfaces late and initial iteration errors", "[split][iteration][error]") {

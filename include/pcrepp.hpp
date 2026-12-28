@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <charconv>
 #include <concepts>
 #include <cstring>
@@ -48,6 +49,14 @@
 // frozenchars の同名オーバーロードはデフォルト無効にする。
 #ifndef PCREPP_ENABLE_FROZENCHARS_NTTP_OVERLOADS
 #define PCREPP_ENABLE_FROZENCHARS_NTTP_OVERLOADS 0
+#endif
+
+#if defined(_MSC_VER)
+#define PCREPP_NOINLINE __declspec(noinline)
+#elif defined(__GNUC__) || defined(__clang__)
+#define PCREPP_NOINLINE [[gnu::noinline]]
+#else
+#define PCREPP_NOINLINE
 #endif
 
 #define PCRE2_CODE_UNIT_WIDTH 8
@@ -802,6 +811,21 @@ namespace detail {
   }
 
   /**
+   * @brief pcre2_match() の負値エラーコードまたは 0 (ovector 不足) からエラーメッセージを生成する
+   *
+   * 成功パスにエラー生成コードが露出しないよう noinline で切り出す。
+   */
+  [[nodiscard]] PCREPP_NOINLINE inline auto make_match_error(int const rc) -> std::unexpected<std::string> {
+    if (rc == 0) {
+      return std::unexpected{std::string{"Match error: ovector too small to hold all captured substrings"}};
+    }
+    auto       msg  = std::array<PCRE2_UCHAR8, 256uz>{};
+    auto const mrc  = pcre2_get_error_message(rc, msg.data(), msg.size());
+    auto const text = (mrc >= 0) ? std::string{reinterpret_cast<char const*>(msg.data())} : std::string{"Unknown error"};
+    return std::unexpected{"Match error at code " + std::to_string(rc) + ": " + text};
+  }
+
+  /**
    * @brief pcre2_substring_number_from_name は NUL 終端文字列を要求するため、
    *        std::string_view を内部バッファにコピーして NUL 終端したうえで呼び出す。
    *
@@ -823,6 +847,50 @@ namespace detail {
     auto owned = std::string{name};
     return pcre2_substring_number_from_name(code, reinterpret_cast<PCRE2_SPTR8>(owned.c_str()));
   }
+
+  /// @brief マッチオフセットが対象文字列の範囲内で単調に並んでいるかを検証する
+  ///
+  /// lookaround 内の `\K` などにより PCRE2 が start > end や start < min_pos を返す場合がある
+  /// @param min_pos すでに出力済みの位置（split では last）
+  /// @param start マッチ開始オフセット
+  /// @param end マッチ終了オフセット
+  /// @param target_size 対象文字列の長さ
+  inline constexpr auto valid_match_offsets(size_t const min_pos, size_t const start, size_t const end, size_t const target_size) noexcept -> bool {
+    return start != PCRE2_UNSET && end != PCRE2_UNSET && min_pos <= start && start <= end && end <= target_size;
+  }
+
+  /**
+   * @brief match_range / iterator が共有するエラー状態
+   *
+   * エラーは最初の 1 回だけ記録し、それ以降は変更しない。const match_range を複数スレッドで
+   * 反復してもメッセージが書き換わらないため、取得した string_view も有効。
+   */
+  struct match_error_state {
+    std::atomic<std::string*> message{nullptr};
+
+    match_error_state()                                            = default;
+    match_error_state(match_error_state const&)                    = delete;
+    match_error_state(match_error_state&&)                         = delete;
+    auto operator=(match_error_state const&) -> match_error_state& = delete;
+    auto operator=(match_error_state&&) -> match_error_state&      = delete;
+    ~match_error_state() { delete message.load(std::memory_order_relaxed); }
+
+    auto set(std::string_view const msg) -> void {
+      if (msg.empty() || message.load(std::memory_order_relaxed) != nullptr) {
+        return;
+      }
+      auto* p        = new std::string{msg};
+      auto* expected = static_cast<std::string*>(nullptr);
+      if (not message.compare_exchange_strong(expected, p, std::memory_order_release, std::memory_order_relaxed)) {
+        delete p;
+      }
+    }
+
+    auto get() const noexcept -> std::string_view {
+      auto const* p = message.load(std::memory_order_acquire);
+      return p ? std::string_view{*p} : std::string_view{};
+    }
+  };
 
   inline auto checked_ovector_view(size_t const* const ovector, size_t const ovector_count, size_t const index, std::string_view const target) noexcept -> std::string_view {
     if (not ovector || index >= ovector_count) {
@@ -1262,7 +1330,8 @@ inline auto match_result::to_tuple() const noexcept -> detail::string_view_tuple
  * @brief すべてのマッチ箇所を列挙するための前方イテレータ
  * @tparam UseJIT JIT コンパイルを使用するか
  * @tparam JITFlags コンテキストの JIT コンパイルフラグ
- * @note 構築時または `operator++()` でマッチエラーが発生した場合、`error_ref` にエラーを記録して終端状態になる。
+ * @note 構築時または `operator++()` でマッチエラーが発生した場合、`error_state` にエラーを記録して終端状態になる。
+ *       記録したエラーは `error()` で取得できる。`err` が nullptr の場合はエラーを記録しない。
  */
 template <bool UseJIT, unsigned JITFlags>
 struct iterator {
@@ -1273,20 +1342,23 @@ struct iterator {
   using pointer           = match_result const*;
   using reference         = match_result const&;
 
-  context<UseJIT, JITFlags> const* ctx    = nullptr;
-  std::string_view                 target = {};
-  size_t                           pos    = 0uz;
-  unsigned int                     option = 0;
-  bool                             is_end = true;
-  match_result                     result;
-  std::string*                     error_ref    = nullptr;
-  bool                             has_next     = false;  ///< 直前の成功マッチから継続試行が必要か
-  size_t                           next_offset  = 0uz;    ///< pcre2_next_match() が返した次回開始位置
-  unsigned int                     next_options = 0;      ///< pcre2_next_match() が返した追加オプション
-  size_t                           match_number = 0uz;    ///< 同一開始位置のゼロ幅遷移も区別する連番
+  context<UseJIT, JITFlags> const*           ctx         = nullptr;
+  std::string_view                           target      = {};
+  size_t                                     pos         = 0uz;
+  unsigned int                               option      = 0;
+  bool                                       is_end      = true;
+  match_result                               result;
+  std::shared_ptr<detail::match_error_state> error_state = nullptr;
+  bool                                       has_next     = false;  ///< 直前の成功マッチから継続試行が必要か
+  size_t                                     next_offset  = 0uz;    ///< pcre2_next_match() が返した次回開始位置
+  unsigned int                               next_options = 0;      ///< pcre2_next_match() が返した追加オプション
+  size_t                                     match_number = 0uz;    ///< 同一開始位置のゼロ幅遷移も区別する連番
 
   iterator() = default;
-  iterator(context<UseJIT, JITFlags> const* const c, std::string_view const t, size_t const p, unsigned int const o, bool const end, std::string* const err = nullptr);
+  iterator(context<UseJIT, JITFlags> const* const c, std::string_view const t, size_t const p, unsigned int const o, bool const end,
+           std::shared_ptr<detail::match_error_state> err = nullptr);
+
+  auto error() const noexcept -> std::string_view { return error_state ? error_state->get() : std::string_view{}; }
 
   auto operator++() -> iterator&;
   auto operator++(int) -> iterator {
@@ -1311,54 +1383,43 @@ struct iterator {
  * @tparam JITFlags コンテキストの JIT コンパイルフラグ
  * @note 初期化時または反復中にマッチエラーが発生すると `error()` にメッセージが設定され、
  *       `operator bool()` は `false` を返し、イテレーションは終端に遷移する。
+ *       コピーされた `match_range` およびそのイテレータはエラー状態を共有する。
  */
 template <bool UseJIT, unsigned JITFlags = PCRE2_JIT_COMPLETE>
 struct match_range : std::ranges::view_interface<match_range<UseJIT, JITFlags>> {
-  std::string                m_error;
-  iterator<UseJIT, JITFlags> first;
-  iterator<UseJIT, JITFlags> last;
+  std::shared_ptr<detail::match_error_state> error_state;
+  iterator<UseJIT, JITFlags>                 first;
+  iterator<UseJIT, JITFlags>                 last;
 
   match_range() = default;
-  match_range(iterator<UseJIT, JITFlags> f, iterator<UseJIT, JITFlags> l) noexcept : first(std::move(f)), last(std::move(l)) {
-    first.error_ref = &m_error;
-    last.error_ref  = &m_error;
+  match_range(iterator<UseJIT, JITFlags> f, iterator<UseJIT, JITFlags> l)
+      : error_state(f.error_state ? std::move(f.error_state)
+                                  : (l.error_state ? std::move(l.error_state) : std::make_shared<detail::match_error_state>())),
+        first(std::move(f)),
+        last(std::move(l)) {
+    first.error_state = error_state;
+    if (not last.is_end) {
+      last.error_state = error_state;
+    }
   }
   match_range(context<UseJIT, JITFlags> const& c, std::string_view const target, unsigned int const option, size_t const start)
-      : first(&c, target, start, option, false, &m_error), last(&c, target, start, option, true, &m_error) {}
-
-  // コピー/ムーブ時は error_ref が this->m_error を指すように付け直す
-  // （デフォルトコピーだとコピー元の破棄済み m_error を指してしまう）
-  match_range(match_range const& other) : m_error(other.m_error), first(other.first), last(other.last) {
-    first.error_ref = &m_error;
-    last.error_ref  = &m_error;
-  }
-  match_range(match_range&& other) noexcept : m_error(std::move(other.m_error)), first(std::move(other.first)), last(std::move(other.last)) {
-    first.error_ref = &m_error;
-    last.error_ref  = &m_error;
-  }
-  auto operator=(match_range const& other) -> match_range& {
-    if (this != &other) {
-      m_error         = other.m_error;
-      first           = other.first;
-      last            = other.last;
-      first.error_ref = &m_error;
-      last.error_ref  = &m_error;
-    }
-    return *this;
-  }
+      : error_state(std::make_shared<detail::match_error_state>()),
+        first(&c, target, start, option, false, error_state),
+        last(&c, target, start, option, true) {}
+  match_range(match_range const& other)                    = default;
+  match_range(match_range&& other) noexcept                = default;
+  auto operator=(match_range const& other) -> match_range& = default;
   auto operator=(match_range&& other) noexcept -> match_range& {
     if (this != &other) {
-      m_error         = std::move(other.m_error);
-      first           = std::move(other.first);
-      last            = std::move(other.last);
-      first.error_ref = &m_error;
-      last.error_ref  = &m_error;
+      error_state = std::move(other.error_state);
+      first       = std::move(other.first);
+      last        = std::move(other.last);
     }
     return *this;
   }
 
-  auto     error() const noexcept -> std::string_view { return m_error; }
-  explicit operator bool() const noexcept { return m_error.empty(); }
+  auto     error() const noexcept -> std::string_view { return error_state ? error_state->get() : std::string_view{}; }
+  explicit operator bool() const noexcept { return error().empty(); }
 
   auto           front() const -> match_result { return *begin(); }
   constexpr auto begin() const noexcept { return first; }
@@ -1656,7 +1717,7 @@ struct context {
    * @param data マッチデータを格納するバッファ
    * @param start 検索開始位置
    * @param option 検索オプション
-   * @return std::expected<int, std::string> マッチしたグループ数、マッチしなかった場合は0、エラーの場合はエラーメッセージを返す
+   * @return std::expected<int, std::string> マッチしたグループ数、マッチしなかった場合は0、エラー（ovector 不足を含む）の場合はエラーメッセージを返す
    */
   auto find(std::string_view const target, pcre2_match_data* const data, size_t const start = 0uz, unsigned int const option = 0) const -> std::expected<int, std::string> {
     if (not code) {
@@ -1669,16 +1730,14 @@ struct context {
       return std::unexpected{"start offset exceeds target size"};
     }
     auto const rc = pcre2_match(code, detail::to_pcre2_sptr(target), target.size(), start, effective_match_options(option), data, match_ctx);
-    if (rc >= 0) {
+    if (rc > 0) {
       return rc;
     }
     if (rc == PCRE2_ERROR_NOMATCH) {
       return 0;
     }
-    // PCRE2 エラーコードとメッセージを含めてエラーを返す
-    auto msg = std::array<PCRE2_UCHAR8, 256uz>{};
-    pcre2_get_error_message(rc, msg.data(), msg.size());
-    return std::unexpected{"Match error at code " + std::to_string(rc) + ": " + reinterpret_cast<char const*>(msg.data())};
+    // rc == 0 は「マッチは成功したが ovector に全キャプチャを収容できなかった」を表す
+    return detail::make_match_error(rc);
   }
 
   /**
@@ -1688,7 +1747,7 @@ struct context {
    * @param mr マッチ結果を格納するオブジェクト
    * @param start 検索開始位置
    * @param option 検索オプション (PCRE2_NOTEMPTYなど)
-   * @return std::expected<int, std::string> マッチしたグループ数、マッチしなかった場合は0、エラーの場合はエラーメッセージを返す
+   * @return std::expected<int, std::string> マッチしたグループ数、マッチしなかった場合は0、エラー（ovector 不足を含む）の場合はエラーメッセージを返す
    */
   auto find(std::string_view const target, match_result& mr, size_t const start = 0uz, unsigned int const option = 0) const -> std::expected<int, std::string> {
     mr.clear_match();
@@ -1859,14 +1918,17 @@ struct context {
       if (*rc <= 0) {
         break;
       }
+      auto const start = mr.start_pos();
+      auto const end   = mr.end_pos();
+      if (not detail::valid_match_offsets(append_pos, start, end, target.size())) {
+        return std::unexpected{"Replace error: invalid match offsets (e.g. \\K inside lookaround)"};
+      }
       auto       next_pos     = PCRE2_SIZE{};
       auto       next_options = uint32_t{};
       auto const next_state   = detail::next_match(mr.get_data(), next_pos, next_options);
       if (not next_state) {
         return std::unexpected{next_state.error()};
       }
-      auto const start = mr.start_pos();
-      auto const end   = mr.end_pos();
       result.append(target.substr(append_pos, start - append_pos));
       result.append(callback(mr));
       append_pos = end;
@@ -1922,8 +1984,13 @@ struct context {
     auto last = 0uz;
     auto range = find_all(target, option);
     for (auto& mr : range) {
-      res.push_back(target.substr(last, mr.start_pos() - last));
-      last = mr.end_pos();
+      auto const start = mr.start_pos();
+      auto const end   = mr.end_pos();
+      if (not detail::valid_match_offsets(last, start, end, target.size())) {
+        return std::unexpected{"Split error: invalid match offsets (e.g. \\K inside lookaround)"};
+      }
+      res.push_back(target.substr(last, start - last));
+      last = end;
     }
     if (not range) {
       return std::unexpected{std::string{range.error()}};
@@ -1956,8 +2023,14 @@ struct context {
     auto last = 0uz;
     auto range = find_all(target, option);
     for (auto& mr : range) {
-      co_yield std::expected<std::string_view, std::string>{target.substr(last, mr.start_pos() - last)};
-      last = mr.end_pos();
+      auto const start = mr.start_pos();
+      auto const end   = mr.end_pos();
+      if (not detail::valid_match_offsets(last, start, end, target.size())) {
+        co_yield std::unexpected{std::string{"Split error: invalid match offsets (e.g. \\K inside lookaround)"}};
+        co_return;
+      }
+      co_yield std::expected<std::string_view, std::string>{target.substr(last, start - last)};
+      last = end;
     }
     if (not range) {
       co_yield std::unexpected{std::string{range.error()}};
@@ -2497,7 +2570,7 @@ auto replace(std::string_view const target, unsigned int const option = PCRE2_SU
       }
       auto const start = ov[0];
       auto const end   = ov[1];
-      if (start == PCRE2_UNSET || end == PCRE2_UNSET || append_pos > start || start > end || end > target.size()) {
+      if (not detail::valid_match_offsets(append_pos, start, end, target.size())) {
         return std::unexpected{"NTTP replace: malformed live whole-match offsets"};
       }
       out.append(target.substr(append_pos, start - append_pos));
@@ -2842,21 +2915,22 @@ inline match_result::match_result(context<UseJIT, JITFlags> const& ctx, size_t c
 }
 
 template <bool UseJIT, unsigned JITFlags>
-inline iterator<UseJIT, JITFlags>::iterator(context<UseJIT, JITFlags> const* const c, std::string_view const t, size_t const p, unsigned int const o, bool const end, std::string* const err)
-    : ctx(c), target(t), pos(p), option(o), is_end(end), error_ref(err) {
+inline iterator<UseJIT, JITFlags>::iterator(context<UseJIT, JITFlags> const* const c, std::string_view const t, size_t const p, unsigned int const o, bool const end,
+                                            std::shared_ptr<detail::match_error_state> err)
+    : ctx(c), target(t), pos(p), option(o), is_end(end), error_state(std::move(err)) {
   if (!is_end && ctx) {
     result = match_result(*ctx);
     if (auto const rc = ctx->find(target, result, pos, option); not rc || *rc <= 0) {
-      if (not rc && error_ref) {
-        *error_ref = rc.error();
+      if (not rc && error_state) {
+        error_state->set(rc.error());
       }
       is_end = true;
     } else {
       auto next_pos    = PCRE2_SIZE{};
       auto next_option = uint32_t{};
       if (auto const next_state = detail::next_match(result.get_data(), next_pos, next_option); not next_state) {
-        if (error_ref) {
-          *error_ref = next_state.error();
+        if (error_state) {
+          error_state->set(next_state.error());
         }
         result.clear_match();
         has_next     = false;
@@ -2882,16 +2956,16 @@ inline auto iterator<UseJIT, JITFlags>::operator++() -> iterator& {
     pos                      = next_offset;
     auto const match_options = option | next_options;
     if (auto const rc = ctx->find(target, result, pos, match_options); not rc || *rc <= 0) {
-      if (not rc && error_ref) {
-        *error_ref = rc.error();
+      if (not rc && error_state) {
+        error_state->set(rc.error());
       }
       is_end = true;
     } else {
       auto transition_offset  = PCRE2_SIZE{};
       auto transition_options = uint32_t{};
       if (auto const next_state = detail::next_match(result.get_data(), transition_offset, transition_options); not next_state) {
-        if (error_ref) {
-          *error_ref = next_state.error();
+        if (error_state) {
+          error_state->set(next_state.error());
         }
         result.clear_match();
         has_next     = false;
@@ -2964,3 +3038,5 @@ struct std::formatter<pcrepp::nttp_match_result<Pattern, UseJIT>> : std::formatt
 };
 
 #endif
+
+#undef PCREPP_NOINLINE
