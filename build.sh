@@ -7,8 +7,13 @@ if [ $# -ne 0 ] && [ "$1" = "static" ]; then
     BUILD_DIR=build_static
 fi
 
-case "$(uname -m)" in
-    aarch64|arm64)
+case "$(uname -s):$(uname -m)" in
+    Darwin:arm64)
+        # Apple Clang では -mcpu=native が使えない場合がある
+        export CXXFLAG="-O3"
+        export CFLAG="-O3"
+        ;;
+    *:aarch64|*:arm64)
         export CXXFLAG="-O3 -mcpu=native"
         export CFLAG="-O3 -mcpu=native"
         ;;
@@ -33,9 +38,16 @@ else
     export VCPKG_ROOT=$(readlink -f ~/vm/vcpkg)
     # export VCPKG_ROOT=$(readlink -f ~/src/github-vcpkg)
     export VCPKG_OVERLAY_PORTS="${VCPKG_ROOT}/ports"
-    export VCPKG_TARGET_TRIPLET=x64-linux-static
-    # export VCPKG_TARGET_TRIPLET=arm64-osx-static
-    cmake -B ${BUILD_DIR} -DCMAKE_TOOLCHAIN_FILE=${VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake -DVCPKG_MANIFEST_FEATURES=tests -DCMAKE_BUILD_TYPE=Release "-DCMAKE_CXX_FLAGS=${CXXFLAG}" "-DCMAKE_C_FLAGS=${CFLAG}" -S .
+    # triplet は環境変数 VCPKG_TARGET_TRIPLET で上書き可能。未指定時は Linux x86_64 のみ
+    # x64-linux-static を既定値とし、それ以外のプラットフォームでは vcpkg の自動推測に任せる。
+    if [ -z "${VCPKG_TARGET_TRIPLET:-}" ] && [ "$(uname -s):$(uname -m)" = "Linux:x86_64" ]; then
+        VCPKG_TARGET_TRIPLET=x64-linux-static
+    fi
+    set --
+    if [ -n "${VCPKG_TARGET_TRIPLET:-}" ]; then
+        set -- "-DVCPKG_TARGET_TRIPLET=${VCPKG_TARGET_TRIPLET}"
+    fi
+    cmake -B ${BUILD_DIR} -DCMAKE_TOOLCHAIN_FILE=${VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake -DVCPKG_MANIFEST_FEATURES=tests -DCMAKE_BUILD_TYPE=Release "$@" "-DCMAKE_CXX_FLAGS=${CXXFLAG}" "-DCMAKE_C_FLAGS=${CFLAG}" -S .
 fi
 
 RET=$?
