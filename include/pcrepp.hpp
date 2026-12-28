@@ -59,7 +59,11 @@
 #define PCREPP_NOINLINE
 #endif
 
+#ifndef PCRE2_CODE_UNIT_WIDTH
 #define PCRE2_CODE_UNIT_WIDTH 8
+#elif PCRE2_CODE_UNIT_WIDTH != 8
+#error "pcrepp requires PCRE2_CODE_UNIT_WIDTH == 8"
+#endif
 #include "pcre2.h"
 
 // Security: pcrepp requires PCRE2 >= 10.49.
