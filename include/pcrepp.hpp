@@ -290,11 +290,9 @@ namespace detail {
     auto in_literal     = false;  // \Q...\E 内
     auto in_comment     = false;  // (?#...) 内
     auto in_verb        = false;  // (*VERB...) 内
-    auto escaped        = false;
-    auto class_start    = false;
-    auto class_sub_end  = '\0';  // POSIX [:...:] / [. ... .] / [=...=]
-    auto comment_parens = 0uz;   // (?# 内 / (* 内の括弧の深さ
-    auto verb_parens    = 0uz;
+    auto escaped       = false;
+    auto class_start   = false;
+    auto class_sub_end = '\0';  // POSIX [:...:] / [. ... .] / [=...=]
 
     auto const finalize_inner_branch_reset = [&]() -> size_t {
       // 現在の (?|...) を閉じるときの共通処理。
@@ -306,52 +304,18 @@ namespace detail {
     for (auto i = 0uz; i < pattern.size(); ++i) {
       auto const ch = pattern[i];
 
-      // (?#comment) 内: 対応する ) で抜ける (内部の ( を入れ子カウント)
-      // comment_parens は (?# 内で開いている「内側」の ( の数 (外側 (?# の ( は含まない)
+      // (?#comment) 内: PCRE2 仕様ではネストもエスケープもなく、最初の ) で終端する
       if (in_comment) {
-        if (escaped) {
-          escaped = false;
-          continue;
-        }
-        if (ch == '\\') {
-          escaped = true;
-          continue;
-        }
-        if (ch == '(') {
-          ++comment_parens;
-          continue;
-        }
         if (ch == ')') {
-          if (comment_parens == 0uz) {
-            // (?# の対応する )
-            in_comment = false;
-          } else {
-            --comment_parens;
-          }
+          in_comment = false;
         }
         continue;
       }
 
-      // (*VERB) 内: 対応する ) で抜ける (内部の ( を入れ子カウント)
+      // (*VERB) 内: 最初の ) で抜ける (動詞の引数に括弧ネストはない)
       if (in_verb) {
-        if (escaped) {
-          escaped = false;
-          continue;
-        }
-        if (ch == '\\') {
-          escaped = true;
-          continue;
-        }
-        if (ch == '(') {
-          ++verb_parens;
-          continue;
-        }
         if (ch == ')') {
-          if (verb_parens == 0uz) {
-            in_verb = false;
-          } else {
-            --verb_parens;
-          }
+          in_verb = false;
         }
         continue;
       }
@@ -361,6 +325,9 @@ namespace detail {
         if (ch == '\\' && i + 1uz < pattern.size() && pattern[i + 1uz] == 'E') {
           ++i;  // 'E' をスキップ
           in_literal = false;
+        } else {
+          // 空の \Q\E 以外はクラス先頭の ']' リテラル状態を解除する
+          class_start = false;
         }
         continue;
       }
@@ -373,13 +340,13 @@ namespace detail {
           continue;
         }
         if (ch == '\\') {
-          class_start = false;
-          // クラス内でも \Q...\E は有効
+          // クラス内でも \Q...\E は有効。空の \Q\E ではクラス先頭状態を維持する
           if (i + 1uz < pattern.size() && pattern[i + 1uz] == 'Q') {
             in_literal = true;
             ++i;  // Q 自体をスキップ
             continue;
           }
+          class_start = false;
           escaped = true;
           continue;
         }
@@ -495,16 +462,57 @@ namespace detail {
 
       // (?#comment)
       if (i + 2uz < pattern.size() && pattern[i + 1uz] == '?' && pattern[i + 2uz] == '#') {
-        in_comment     = true;
-        comment_parens = 0uz;  // (?# 自体の ( は含めず、内部の入れ子のみカウント
-        i += 2uz;              // ?# をスキップ
+        in_comment = true;
+        i += 2uz;  // ?# をスキップ
         continue;
       }
 
-      // (*VERB)
+      // (?C"..." ) / (?C'...') 文字列コールアウト: 引用符内の括弧を構文として解釈しない
+      if (i + 3uz < pattern.size() && pattern[i + 1uz] == '?' && pattern[i + 2uz] == 'C' &&
+          (pattern[i + 3uz] == '"' || pattern[i + 3uz] == '\'')) {
+        auto const quote = pattern[i + 3uz];
+        auto       j     = i + 4uz;
+        while (j < pattern.size() && pattern[j] != quote) {
+          ++j;
+        }
+        if (group_depth < extended_stack.size()) {
+          extended_stack[group_depth]  = extended_mode;
+          no_capture_stack[group_depth] = no_capture_mode;
+        }
+        ++group_depth;
+        if (br_depth > 0uz) {
+          ++br_parens;
+        }
+        i = (j < pattern.size()) ? j : pattern.size() - 1uz;
+        continue;
+      }
+
+      // (*VERB) または (*name:body) 形式の非キャプチャグループ
       if (i + 1uz < pattern.size() && pattern[i + 1uz] == '*') {
-        in_verb     = true;
-        verb_parens = 0uz;
+        auto const verb_start = i + 2uz;
+        auto       j          = verb_start;
+        while (j < pattern.size() && pattern[j] != ':' && pattern[j] != ')') {
+          ++j;
+        }
+        auto const verb          = pattern.substr(verb_start, j - verb_start);
+        auto const is_group_like = verb == "pla" || verb == "nla" || verb == "plb" || verb == "nlb" ||
+                                   verb == "napla" || verb == "naplb" ||
+                                   verb == "atomic" || verb == "sr" || verb == "asr" ||
+                                   verb == "script_run" || verb == "atomic_script_run";
+        if (j < pattern.size() && pattern[j] == ':' && is_group_like) {
+          // 本体は通常グループと同様に走査する (内側のキャプチャは数える)
+          if (group_depth < extended_stack.size()) {
+            extended_stack[group_depth]  = extended_mode;
+            no_capture_stack[group_depth] = no_capture_mode;
+          }
+          ++group_depth;
+          if (br_depth > 0uz) {
+            ++br_parens;
+          }
+          i = j;  // ':' までスキップ
+          continue;
+        }
+        in_verb = true;
         i += 1uz;  // * をスキップ
         continue;
       }
