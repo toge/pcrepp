@@ -69,6 +69,36 @@ struct glz::meta<WithBool> {
   );
 };
 
+struct WithDefaults {
+  std::string_view name;
+  int port    = 8080;
+  bool active = true;
+};
+
+template <>
+struct glz::meta<WithDefaults> {
+  using type = WithDefaults;
+  static constexpr auto value = glz::object(
+    "name", &WithDefaults::name,
+    "port", &WithDefaults::port,
+    "active", &WithDefaults::active
+  );
+};
+
+struct WithStringDefaults {
+  std::string_view name = "fallback";
+  int count             = 7;
+};
+
+template <>
+struct glz::meta<WithStringDefaults> {
+  using type = WithStringDefaults;
+  static constexpr auto value = glz::object(
+    "name", &WithStringDefaults::name,
+    "count", &WithStringDefaults::count
+  );
+};
+
 TEST_CASE("Glaze integration: extract_as from match_result", "[glaze]") {
   auto ctx_res = pcrepp::context<>::create(
     R"((?<name>\w+) age (?<age>\d+) email (?<email>\S+) score (?<score>[\d.]+))"
@@ -88,14 +118,13 @@ TEST_CASE("Glaze integration: extract_as from match_result", "[glaze]") {
     CHECK(person->score == 85.5);
   }
 
-  SECTION("No match returns default-constructed T") {
+  SECTION("No match returns unexpected") {
     auto mr = ctx.find("nothing matches");
     REQUIRE(mr.has_value());
 
     auto person = pcrepp::extract_as<Person>(*mr);
-    REQUIRE(person.has_value());
-    CHECK(person->name.empty());
-    CHECK(person->age == 0);
+    REQUIRE_FALSE(person.has_value());
+    CHECK(person.error().find("no match") != std::string_view::npos);
   }
 
   SECTION("error_on_missing_keys: struct field not in regex") {
@@ -176,6 +205,93 @@ TEST_CASE("Glaze integration: bool field", "[glaze]") {
     REQUIRE(r.has_value());
     CHECK(r->active == false);
   }
+
+  SECTION("Bool '0'") {
+    auto mr = ctx.find("John active 0");
+    REQUIRE(mr.has_value());
+
+    auto r = pcrepp::extract_as<WithBool>(*mr);
+    REQUIRE(r.has_value());
+    CHECK(r->active == false);
+  }
+
+  SECTION("Bool invalid value returns unexpected") {
+    auto mr = ctx.find("John active maybe");
+    REQUIRE(mr.has_value());
+
+    auto r = pcrepp::extract_as<WithBool>(*mr);
+    REQUIRE_FALSE(r.has_value());
+    CHECK(r.error().find("active") != std::string_view::npos);
+  }
+}
+
+TEST_CASE("Glaze integration: unmatched optional captures keep struct defaults", "[glaze]") {
+  auto ctx_res = pcrepp::context<>::create(R"((?<name>\w+)(?: port (?<port>\d+))?(?: active (?<active>\w+))?)");
+  REQUIRE(ctx_res.has_value());
+  auto const& ctx = *ctx_res;
+
+  SECTION("default opts keeps struct default values") {
+    auto mr = ctx.find("John");
+    REQUIRE(mr.has_value());
+
+    auto r = pcrepp::extract_as<WithDefaults>(*mr);
+    REQUIRE(r.has_value());
+    CHECK(r->name == "John");
+    CHECK(r->port == 8080);
+    CHECK(r->active == true);
+  }
+
+  SECTION("error_on_missing_keys reports unmatched optional capture") {
+    auto mr = ctx.find("John");
+    REQUIRE(mr.has_value());
+
+    auto r = pcrepp::extract_as<WithDefaults, glz::opts{.error_on_missing_keys = true}>(*mr);
+    REQUIRE_FALSE(r.has_value());
+    CHECK(r.error().find("port") != std::string_view::npos);
+  }
+}
+
+TEST_CASE("Glaze integration: empty match and unset capture are distinguished", "[glaze]") {
+  auto ctx_res = pcrepp::context<>::create(R"((?<name>\w*)(?: count (?<count>\d*))?)");
+  REQUIRE(ctx_res.has_value());
+  auto mr = ctx_res->find("");
+  REQUIRE(mr.has_value());
+  REQUIRE(static_cast<bool>(*mr));
+
+  auto r = pcrepp::extract_as<WithStringDefaults>(*mr);
+  REQUIRE(r.has_value());
+  CHECK(r->name.empty());  // matched empty string overwrites the default
+  CHECK(r->count == 7);    // unset optional keeps the default
+}
+
+TEST_CASE("Glaze integration: find_all_as propagates parse failures", "[glaze][nttp]") {
+  auto const r = pcrepp::find_all_as<"(?<name>\\w+) age (?<age>\\w+)", Partial>("Alice age 25, Bob age bad");
+  REQUIRE_FALSE(r.has_value());
+  CHECK(r.error().find("age") != std::string_view::npos);
+}
+
+TEST_CASE("Glaze integration: numeric parse failures return unexpected", "[glaze]") {
+  SECTION("integer parse failure") {
+    auto ctx_res = pcrepp::context<>::create(R"((?<name>\w+) age (?<age>\w+))");
+    REQUIRE(ctx_res.has_value());
+    auto mr = ctx_res->find("John age abc");
+    REQUIRE(mr.has_value());
+
+    auto r = pcrepp::extract_as<Partial>(*mr);
+    REQUIRE_FALSE(r.has_value());
+    CHECK(r.error().find("age") != std::string_view::npos);
+  }
+
+  SECTION("floating-point parse failure") {
+    auto ctx_res = pcrepp::context<>::create(R"((?<name>\w+) age (?<age>\d+) email (?<email>\S+) score (?<score>\S+))");
+    REQUIRE(ctx_res.has_value());
+    auto mr = ctx_res->find("John age 30 email john@example.com score abc");
+    REQUIRE(mr.has_value());
+
+    auto r = pcrepp::extract_as<Person>(*mr);
+    REQUIRE_FALSE(r.has_value());
+    CHECK(r.error().find("score") != std::string_view::npos);
+  }
 }
 
 TEST_CASE("Glaze integration: find_as with context", "[glaze]") {
@@ -192,11 +308,10 @@ TEST_CASE("Glaze integration: find_as with context", "[glaze]") {
     CHECK(person->age == 25);
   }
 
-  SECTION("find_as with no match returns default T") {
+  SECTION("find_as with no match returns unexpected") {
     auto person = pcrepp::find_as<Partial>(ctx, "???");
-    REQUIRE(person.has_value());
-    CHECK(person->name.empty());
-    CHECK(person->age == 0);
+    REQUIRE_FALSE(person.has_value());
+    CHECK(person.error().find("no match") != std::string_view::npos);
   }
 }
 
@@ -214,10 +329,8 @@ TEST_CASE("Glaze integration: NTTP find_as", "[glaze][nttp]") {
     auto person = pcrepp::find_as<"(?<name>\\w+) age (?<age>\\d+)", Partial>(
       "no match here"
     );
-    // No match with default opts returns default T
-    REQUIRE(person.has_value());
-    CHECK(person->name.empty());
-    CHECK(person->age == 0);
+    REQUIRE_FALSE(person.has_value());
+    CHECK(person.error().find("no match") != std::string_view::npos);
   }
 
   SECTION("NTTP find_as with no-JIT") {

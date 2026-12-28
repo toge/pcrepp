@@ -40,20 +40,31 @@ inline auto get_regex_named_captures(pcre2_code const* code) -> std::vector<std:
 template <typename>
 inline constexpr bool always_false = false;
 
-/// @brief match_result から指定された型で名前付きキャプチャの値を取得する
+/// @brief キャプチャ文字列を指定された型へ変換する（失敗時はエラーメッセージを返す）
 template <typename FieldType>
-auto get_field_from_match(match_result const& mr, std::string_view name) -> FieldType {
+auto parse_field_value(std::string_view const sv) -> std::expected<FieldType, std::string> {
   if constexpr (std::same_as<FieldType, std::string_view>) {
-    return mr.template get<std::string_view>(name);
+    return sv;
   } else if constexpr (std::same_as<FieldType, std::string>) {
-    return mr.template get<std::string>(name);
+    return std::string{sv};
   } else if constexpr (std::same_as<FieldType, bool>) {
-    auto const sv = mr.template get<std::string_view>(name);
-    return sv == "true" || sv == "1";
+    if (sv == "true" || sv == "1") {
+      return true;
+    }
+    if (sv == "false" || sv == "0") {
+      return false;
+    }
+    return std::unexpected{std::string{"invalid bool value: '"} + std::string{sv} + "'"};
   } else if constexpr (supported_integer_get_type<FieldType>) {
-    return mr.template get<FieldType>(name);
+    if (auto const value = try_parse_integer<FieldType>(sv); value.has_value()) {
+      return *value;
+    }
+    return std::unexpected{std::string{"invalid integer value: '"} + std::string{sv} + "'"};
   } else if constexpr (std::same_as<FieldType, float> || std::same_as<FieldType, double>) {
-    return mr.template get<FieldType>(name);
+    if (auto const value = try_parse_floating<FieldType>(sv); value.has_value()) {
+      return *value;
+    }
+    return std::unexpected{std::string{"invalid floating-point value: '"} + std::string{sv} + "'"};
   } else {
     static_assert(always_false<FieldType>,
                   "unsupported field type for pcrepp::extract_as. "
@@ -69,7 +80,12 @@ auto get_field_from_match(match_result const& mr, std::string_view name) -> Fiel
  * 名前付きキャプチャの名前と glaze のフィールド名を照合し、一致するものを代入する。
  * glz::opts でエラーハンドリングを制御:
  * - error_on_unknown_keys: regex の named capture が struct にない場合エラー
- * - error_on_missing_keys: struct field に対応する named capture がない場合エラー
+ * - error_on_missing_keys: struct field に対応する named capture がない、または
+ *   任意グループが未マッチ (`PCRE2_UNSET`) の場合エラー
+ *
+ * 全体未マッチの `match_result` は常に `unexpected{"no match"}` を返す。
+ * 未マッチの任意グループは `error_on_missing_keys` が無効ならフィールドのデフォルト値を保持する。
+ * 整数・浮動小数点・bool の変換失敗は `unexpected` を返す。
  *
  * @tparam T glaze::meta または glz::object で登録された集成体型
  * @tparam Opts glaze のオプション (デフォルト: glz::opts{})
@@ -77,10 +93,7 @@ auto get_field_from_match(match_result const& mr, std::string_view name) -> Fiel
 template <glz::glaze_object_t T, glz::opts Opts = glz::opts{}>
 auto extract_as(match_result const& mr) -> std::expected<T, std::string> {
   if (not mr) {
-    if constexpr (Opts.error_on_missing_keys) {
-      return std::unexpected{std::string{"no match"}};
-    }
-    return T{};
+    return std::unexpected{std::string{"no match"}};
   }
 
   using reflect_t = glz::reflect<T>;
@@ -118,9 +131,23 @@ auto extract_as(match_result const& mr) -> std::expected<T, std::string> {
       return;
     }
 
+    auto const capture = mr.try_get<std::string_view>(static_cast<size_t>(cap_index));
+    if (not capture) {
+      // 任意グループが未マッチ: error_on_missing_keys 時はエラー、それ以外はデフォルト値を保持
+      if constexpr (Opts.error_on_missing_keys) {
+        error = std::string{"unmatched named capture: "} + std::string{field_name};
+      }
+      return;
+    }
+
     using raw_field_t = std::decay_t<typename reflect_t::template type<I>>;
+    auto parsed       = detail::parse_field_value<raw_field_t>(*capture);
+    if (not parsed) {
+      error = std::move(parsed.error()) + " (field '" + std::string{field_name} + "')";
+      return;
+    }
     auto& field_ref = glz::get_member(result, glz::get<I>(reflect_t::values));
-    field_ref = detail::get_field_from_match<raw_field_t>(mr, field_name);
+    field_ref       = std::move(*parsed);
   };
 
   [&]<size_t... I>(std::index_sequence<I...>) {
