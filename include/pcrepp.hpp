@@ -819,6 +819,13 @@ namespace detail {
     return pcre2_substring_number_from_name(code, reinterpret_cast<PCRE2_SPTR8>(owned.c_str()));
   }
 
+  /// @brief マッチオフセットが対象文字列の範囲内で単調に並んでいるかを検証する
+  ///
+  /// lookaround 内の \K などにより PCRE2 が start > end や start < append_pos を返す場合がある
+  inline auto valid_match_offsets(size_t const append_pos, size_t const start, size_t const end, size_t const target_size) noexcept -> bool {
+    return start != PCRE2_UNSET && end != PCRE2_UNSET && append_pos <= start && start <= end && end <= target_size;
+  }
+
   inline auto checked_ovector_view(size_t const* const ovector, size_t const ovector_count, size_t const index, std::string_view const target) noexcept -> std::string_view {
     if (not ovector || index >= ovector_count) {
       return {};
@@ -1862,6 +1869,9 @@ struct context {
       }
       auto const start = mr.start_pos();
       auto const end   = mr.end_pos();
+      if (not detail::valid_match_offsets(append_pos, start, end, target.size())) {
+        return std::unexpected{"Replace error: invalid match offsets (e.g. \\K inside lookaround)"};
+      }
       result.append(target.substr(append_pos, start - append_pos));
       result.append(callback(mr));
       append_pos = end;
@@ -1917,8 +1927,13 @@ struct context {
     auto last = 0uz;
     auto range = find_all(target, option);
     for (auto& mr : range) {
-      res.push_back(target.substr(last, mr.start_pos() - last));
-      last = mr.end_pos();
+      auto const start = mr.start_pos();
+      auto const end   = mr.end_pos();
+      if (not detail::valid_match_offsets(last, start, end, target.size())) {
+        return std::unexpected{"Split error: invalid match offsets (e.g. \\K inside lookaround)"};
+      }
+      res.push_back(target.substr(last, start - last));
+      last = end;
     }
     if (not range) {
       return std::unexpected{std::string{range.error()}};
@@ -1951,8 +1966,14 @@ struct context {
     auto last = 0uz;
     auto range = find_all(target, option);
     for (auto& mr : range) {
-      co_yield std::expected<std::string_view, std::string>{target.substr(last, mr.start_pos() - last)};
-      last = mr.end_pos();
+      auto const start = mr.start_pos();
+      auto const end   = mr.end_pos();
+      if (not detail::valid_match_offsets(last, start, end, target.size())) {
+        co_yield std::unexpected{std::string{"Split error: invalid match offsets (e.g. \\K inside lookaround)"}};
+        co_return;
+      }
+      co_yield std::expected<std::string_view, std::string>{target.substr(last, start - last)};
+      last = end;
     }
     if (not range) {
       co_yield std::unexpected{std::string{range.error()}};
