@@ -3078,17 +3078,21 @@ struct tuple_element<Index, pcrepp::nttp_match_result<Pattern, UseJIT>> {
 template <>
 struct std::formatter<pcrepp::match_result> : std::formatter<std::string_view> {
   auto format(pcrepp::match_result const& res, std::format_context& ctx) const {
+    auto formatted = std::string{};
     if (not res) {
-      return std::format_to(ctx.out(), "No Match");
-    }
-    std::format_to(ctx.out(), "[");
-    for (auto i = 0uz; i < res.size(); ++i) {
-      if (i > 0uz) {
-        std::format_to(ctx.out(), ", ");
+      formatted = "No Match";
+    } else {
+      formatted = '[';
+      for (auto i = 0uz; i < res.size(); ++i) {
+        if (i > 0uz) {
+          formatted += ", ";
+        }
+        formatted += res.get(i);
       }
-      std::format_to(ctx.out(), "{}", res.get(i));
+      formatted += ']';
     }
-    return std::format_to(ctx.out(), "]");
+    // 基底 formatter へ委譲して書式指定子 (幅・寄せ・精度) と出力イテレータを正しく反映する
+    return std::formatter<std::string_view>::format(std::string_view{formatted}, ctx);
   }
 };
 
@@ -3100,14 +3104,19 @@ struct std::formatter<pcrepp::match_result> : std::formatter<std::string_view> {
 template <pcrepp::fixed_string Pattern, bool UseJIT>
 struct std::formatter<pcrepp::nttp_match_result<Pattern, UseJIT>> : std::formatter<std::string_view> {
   auto format(pcrepp::nttp_match_result<Pattern, UseJIT> const& res, std::format_context& ctx) const {
+    auto formatted = std::string{};
     if (not res) {
-      return std::format_to(ctx.out(), "No Match");
+      formatted = "No Match";
+    } else {
+      formatted = "[matched";
+      for (auto const& g : res.groups) {
+        formatted += ", ";
+        formatted += g;
+      }
+      formatted += ']';
     }
-    std::format_to(ctx.out(), "[matched");
-    for (auto const& g : res.groups) {
-      std::format_to(ctx.out(), ", {}", g);
-    }
-    return std::format_to(ctx.out(), "]");
+    // 基底 formatter へ委譲して書式指定子 (幅・寄せ・精度) と出力イテレータを正しく反映する
+    return std::formatter<std::string_view>::format(std::string_view{formatted}, ctx);
   }
 };
 
