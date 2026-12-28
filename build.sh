@@ -7,13 +7,16 @@ if [ $# -ne 0 ] && [ "$1" = "static" ]; then
     BUILD_DIR=build_static
 fi
 
-if [ "$(uname -m)" = "aarch64" ]; then
-    export CXXFLAG="-O3 -mcpu=native"
-    export CFLAG="-O3 -mcpu=native"
-else
-    export CXXFLAG="-Ofast -march=native"
-    export CFLAG="-Ofast -march=native"
-fi
+case "$(uname -m)" in
+    aarch64|arm64)
+        export CXXFLAG="-O3 -mcpu=native"
+        export CFLAG="-O3 -mcpu=native"
+        ;;
+    *)
+        export CXXFLAG="-Ofast -march=native"
+        export CFLAG="-Ofast -march=native"
+        ;;
+esac
 
 if [ -e "conanfile.py" ]; then
     export CONAN_LOG_RUN_TO_OUTPUT=1
