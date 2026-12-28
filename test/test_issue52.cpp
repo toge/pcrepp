@@ -25,39 +25,43 @@ TEST_CASE("issue #52: detail::valid_match_offsets rejects malformed match offset
 TEST_CASE("issue #52: valid \\K matches still work in callback replace and split", "[issue52][k]") {
   SECTION("foo\\Kbar") {
     auto const ctx      = pcrepp::context<>::create(R"(foo\Kbar)").value();
-    auto const replaced = ctx.replace("foobar", [](pcrepp::match_result const&) -> std::string { return "X"; });
+    auto const replaced = ctx.replace("foobarfoobar", [](pcrepp::match_result const&) -> std::string { return "X"; });
     REQUIRE(replaced);
-    CHECK(*replaced == "fooX");
+    CHECK(*replaced == "fooXfooX");
 
-    auto const parts = ctx.split("foobar");
+    auto const fast = pcrepp::replace<R"(foo\Kbar)", "X">("foobarfoobar");
+    REQUIRE(fast);
+    CHECK(*fast == "fooXfooX");
+
+    auto const parts = ctx.split("foobarfoobar");
     REQUIRE(parts);
-    CHECK(*parts == std::vector<std::string_view>{"foo", ""});
+    CHECK(*parts == std::vector<std::string_view>{"foo", "foo", ""});
 #if PCREPP_HAS_GENERATOR
     auto seen = std::vector<std::string_view>{};
-    for (auto const& token : ctx.split_view("foobar")) {
+    for (auto const& token : ctx.split_view("foobarfoobar")) {
       REQUIRE(token);
       seen.push_back(*token);
     }
-    CHECK(seen == std::vector<std::string_view>{"foo", ""});
+    CHECK(seen == std::vector<std::string_view>{"foo", "foo", ""});
 #endif
   }
 
   SECTION("zero-width a\\K") {
     auto const ctx      = pcrepp::context<>::create(R"(a\K)").value();
-    auto const replaced = ctx.replace("xa", [](pcrepp::match_result const&) -> std::string { return "X"; });
+    auto const replaced = ctx.replace("xaa", [](pcrepp::match_result const&) -> std::string { return "X"; });
     REQUIRE(replaced);
-    CHECK(*replaced == "xaX");
+    CHECK(*replaced == "xaXaX");
 
-    auto const parts = ctx.split("xa");
+    auto const parts = ctx.split("xaa");
     REQUIRE(parts);
-    CHECK(*parts == std::vector<std::string_view>{"xa", ""});
+    CHECK(*parts == std::vector<std::string_view>{"xa", "a", ""});
 #if PCREPP_HAS_GENERATOR
     auto seen = std::vector<std::string_view>{};
-    for (auto const& token : ctx.split_view("xa")) {
+    for (auto const& token : ctx.split_view("xaa")) {
       REQUIRE(token);
       seen.push_back(*token);
     }
-    CHECK(seen == std::vector<std::string_view>{"xa", ""});
+    CHECK(seen == std::vector<std::string_view>{"xa", "a", ""});
 #endif
   }
 }
