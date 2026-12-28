@@ -458,12 +458,22 @@ TEST_CASE("Glaze integration: error_on_unknown_keys reporting and zero-allocatio
   }
 
   SECTION("handles varying name lengths and padding stride") {
-    auto const r = pcrepp::find_as<
-      "(?<n>\\w+)-(?<longername>\\w+)-(?<mid>\\w+)",
+    // age (i=0), name (i=1) の既知キーを stride で通過した後、長い未知キーを検出する
+    auto const r1 = pcrepp::find_as<
+      "(?<age>\\d+)-(?<name>\\w+)-(?<z_longername>\\w+)",
       Partial,
       glz::opts{.error_on_unknown_keys = true}
-    >("a-b-c");
-    REQUIRE_FALSE(r.has_value());
-    CHECK(r.error() == "unknown named capture: longername");
+    >("30-John-abc");
+    REQUIRE_FALSE(r1.has_value());
+    CHECK(r1.error() == "unknown named capture: z_longername");
+
+    // 既知キー通過後、短い未知キー x (1 文字 + パディング) の NUL 終端を検出する
+    auto const r2 = pcrepp::find_as<
+      "(?<age>\\d+)-(?<name>\\w+)-(?<x>\\w+)-(?<z_longername>\\w+)",
+      Partial,
+      glz::opts{.error_on_unknown_keys = true}
+    >("30-John-abc-def");
+    REQUIRE_FALSE(r2.has_value());
+    CHECK(r2.error() == "unknown named capture: x");
   }
 }

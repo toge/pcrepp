@@ -18,7 +18,7 @@ namespace detail {
 /// @brief コンパイル済み正規表現の名前付きキャプチャをヒープ確保なしで走査する
 ///
 /// name_table のエントリは pcre2_code 内に NUL 終端文字列として格納されているため、
-/// std::string_view で直接参照できる。
+/// std::string_view で直接参照できる。fn(name) が false を返すと走査を打ち切る。
 template <typename Fn>
 auto for_each_regex_named_capture(pcre2_code const* const code, Fn&& fn) -> void {
   if (not code) {
