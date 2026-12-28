@@ -3075,24 +3075,29 @@ struct tuple_element<Index, pcrepp::nttp_match_result<Pattern, UseJIT>> {
 
 #if __has_include(<format>)
 #include <format>
+#if defined(__cpp_lib_format) && __cpp_lib_format >= 201907L
 
 /**
  * @brief match_result の std::format 対応
  */
 template <>
 struct std::formatter<pcrepp::match_result> : std::formatter<std::string_view> {
-  auto format(pcrepp::match_result const& res, std::format_context& ctx) const {
+  template <typename FormatContext>
+  auto format(pcrepp::match_result const& res, FormatContext& ctx) const {
     if (not res) {
-      return std::format_to(ctx.out(), "No Match");
+      return std::formatter<std::string_view>::format(std::string_view{"No Match"}, ctx);
     }
-    std::format_to(ctx.out(), "[");
+    auto formatted = std::string{};
+    formatted += '[';
     for (auto i = 0uz; i < res.size(); ++i) {
       if (i > 0uz) {
-        std::format_to(ctx.out(), ", ");
+        formatted += ", ";
       }
-      std::format_to(ctx.out(), "{}", res.get(i));
+      formatted += res.get(i);
     }
-    return std::format_to(ctx.out(), "]");
+    formatted += ']';
+    // 基底 formatter へ委譲して書式指定子 (幅・寄せ・精度) と出力イテレータを正しく反映する
+    return std::formatter<std::string_view>::format(std::string_view{formatted}, ctx);
   }
 };
 
@@ -3103,18 +3108,23 @@ struct std::formatter<pcrepp::match_result> : std::formatter<std::string_view> {
  */
 template <pcrepp::fixed_string Pattern, bool UseJIT>
 struct std::formatter<pcrepp::nttp_match_result<Pattern, UseJIT>> : std::formatter<std::string_view> {
-  auto format(pcrepp::nttp_match_result<Pattern, UseJIT> const& res, std::format_context& ctx) const {
+  template <typename FormatContext>
+  auto format(pcrepp::nttp_match_result<Pattern, UseJIT> const& res, FormatContext& ctx) const {
     if (not res) {
-      return std::format_to(ctx.out(), "No Match");
+      return std::formatter<std::string_view>::format(std::string_view{"No Match"}, ctx);
     }
-    std::format_to(ctx.out(), "[matched");
+    auto formatted = std::string{"[matched"};
     for (auto const& g : res.groups) {
-      std::format_to(ctx.out(), ", {}", g);
+      formatted += ", ";
+      formatted += g;
     }
-    return std::format_to(ctx.out(), "]");
+    formatted += ']';
+    // 基底 formatter へ委譲して書式指定子 (幅・寄せ・精度) と出力イテレータを正しく反映する
+    return std::formatter<std::string_view>::format(std::string_view{formatted}, ctx);
   }
 };
 
+#endif
 #endif
 
 #undef PCREPP_NOINLINE
