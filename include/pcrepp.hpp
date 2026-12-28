@@ -51,6 +51,14 @@
 #define PCREPP_ENABLE_FROZENCHARS_NTTP_OVERLOADS 0
 #endif
 
+#if defined(_MSC_VER)
+#define PCREPP_NOINLINE __declspec(noinline)
+#elif defined(__GNUC__) || defined(__clang__)
+#define PCREPP_NOINLINE [[gnu::noinline]]
+#else
+#define PCREPP_NOINLINE
+#endif
+
 #define PCRE2_CODE_UNIT_WIDTH 8
 #include "pcre2.h"
 
@@ -798,6 +806,21 @@ namespace detail {
   }
 
   /**
+   * @brief pcre2_match() の負値エラーコードまたは 0 (ovector 不足) からエラーメッセージを生成する
+   *
+   * 成功パスにエラー生成コードが露出しないよう noinline で切り出す。
+   */
+  [[nodiscard]] PCREPP_NOINLINE inline auto make_match_error(int const rc) -> std::unexpected<std::string> {
+    if (rc == 0) {
+      return std::unexpected{std::string{"Match error: ovector too small to hold all captured substrings"}};
+    }
+    auto       msg  = std::array<PCRE2_UCHAR8, 256uz>{};
+    auto const mrc  = pcre2_get_error_message(rc, msg.data(), msg.size());
+    auto const text = (mrc >= 0) ? std::string{reinterpret_cast<char const*>(msg.data())} : std::string{"Unknown error"};
+    return std::unexpected{"Match error at code " + std::to_string(rc) + ": " + text};
+  }
+
+  /**
    * @brief pcre2_substring_number_from_name は NUL 終端文字列を要求するため、
    *        std::string_view を内部バッファにコピーして NUL 終端したうえで呼び出す。
    *
@@ -818,6 +841,17 @@ namespace detail {
     // 長い名前はヒープで
     auto owned = std::string{name};
     return pcre2_substring_number_from_name(code, reinterpret_cast<PCRE2_SPTR8>(owned.c_str()));
+  }
+
+  /// @brief マッチオフセットが対象文字列の範囲内で単調に並んでいるかを検証する
+  ///
+  /// lookaround 内の `\K` などにより PCRE2 が start > end や start < min_pos を返す場合がある
+  /// @param min_pos すでに出力済みの位置（split では last）
+  /// @param start マッチ開始オフセット
+  /// @param end マッチ終了オフセット
+  /// @param target_size 対象文字列の長さ
+  inline constexpr auto valid_match_offsets(size_t const min_pos, size_t const start, size_t const end, size_t const target_size) noexcept -> bool {
+    return start != PCRE2_UNSET && end != PCRE2_UNSET && min_pos <= start && start <= end && end <= target_size;
   }
 
   /**
@@ -1678,7 +1712,7 @@ struct context {
    * @param data マッチデータを格納するバッファ
    * @param start 検索開始位置
    * @param option 検索オプション
-   * @return std::expected<int, std::string> マッチしたグループ数、マッチしなかった場合は0、エラーの場合はエラーメッセージを返す
+   * @return std::expected<int, std::string> マッチしたグループ数、マッチしなかった場合は0、エラー（ovector 不足を含む）の場合はエラーメッセージを返す
    */
   auto find(std::string_view const target, pcre2_match_data* const data, size_t const start = 0uz, unsigned int const option = 0) const -> std::expected<int, std::string> {
     if (not code) {
@@ -1691,16 +1725,14 @@ struct context {
       return std::unexpected{"start offset exceeds target size"};
     }
     auto const rc = pcre2_match(code, reinterpret_cast<PCRE2_SPTR8>(target.data()), target.size(), start, effective_match_options(option), data, match_ctx);
-    if (rc >= 0) {
+    if (rc > 0) {
       return rc;
     }
     if (rc == PCRE2_ERROR_NOMATCH) {
       return 0;
     }
-    // PCRE2 エラーコードとメッセージを含めてエラーを返す
-    auto msg = std::array<PCRE2_UCHAR8, 256uz>{};
-    pcre2_get_error_message(rc, msg.data(), msg.size());
-    return std::unexpected{"Match error at code " + std::to_string(rc) + ": " + reinterpret_cast<char const*>(msg.data())};
+    // rc == 0 は「マッチは成功したが ovector に全キャプチャを収容できなかった」を表す
+    return detail::make_match_error(rc);
   }
 
   /**
@@ -1710,7 +1742,7 @@ struct context {
    * @param mr マッチ結果を格納するオブジェクト
    * @param start 検索開始位置
    * @param option 検索オプション (PCRE2_NOTEMPTYなど)
-   * @return std::expected<int, std::string> マッチしたグループ数、マッチしなかった場合は0、エラーの場合はエラーメッセージを返す
+   * @return std::expected<int, std::string> マッチしたグループ数、マッチしなかった場合は0、エラー（ovector 不足を含む）の場合はエラーメッセージを返す
    */
   auto find(std::string_view const target, match_result& mr, size_t const start = 0uz, unsigned int const option = 0) const -> std::expected<int, std::string> {
     mr.clear_match();
@@ -1881,14 +1913,17 @@ struct context {
       if (*rc <= 0) {
         break;
       }
+      auto const start = mr.start_pos();
+      auto const end   = mr.end_pos();
+      if (not detail::valid_match_offsets(append_pos, start, end, target.size())) {
+        return std::unexpected{"Replace error: invalid match offsets (e.g. \\K inside lookaround)"};
+      }
       auto       next_pos     = PCRE2_SIZE{};
       auto       next_options = uint32_t{};
       auto const next_state   = detail::next_match(mr.get_data(), next_pos, next_options);
       if (not next_state) {
         return std::unexpected{next_state.error()};
       }
-      auto const start = mr.start_pos();
-      auto const end   = mr.end_pos();
       result.append(target.substr(append_pos, start - append_pos));
       result.append(callback(mr));
       append_pos = end;
@@ -1944,8 +1979,13 @@ struct context {
     auto last = 0uz;
     auto range = find_all(target, option);
     for (auto& mr : range) {
-      res.push_back(target.substr(last, mr.start_pos() - last));
-      last = mr.end_pos();
+      auto const start = mr.start_pos();
+      auto const end   = mr.end_pos();
+      if (not detail::valid_match_offsets(last, start, end, target.size())) {
+        return std::unexpected{"Split error: invalid match offsets (e.g. \\K inside lookaround)"};
+      }
+      res.push_back(target.substr(last, start - last));
+      last = end;
     }
     if (not range) {
       return std::unexpected{std::string{range.error()}};
@@ -1978,8 +2018,14 @@ struct context {
     auto last = 0uz;
     auto range = find_all(target, option);
     for (auto& mr : range) {
-      co_yield std::expected<std::string_view, std::string>{target.substr(last, mr.start_pos() - last)};
-      last = mr.end_pos();
+      auto const start = mr.start_pos();
+      auto const end   = mr.end_pos();
+      if (not detail::valid_match_offsets(last, start, end, target.size())) {
+        co_yield std::unexpected{std::string{"Split error: invalid match offsets (e.g. \\K inside lookaround)"}};
+        co_return;
+      }
+      co_yield std::expected<std::string_view, std::string>{target.substr(last, start - last)};
+      last = end;
     }
     if (not range) {
       co_yield std::unexpected{std::string{range.error()}};
@@ -2519,7 +2565,7 @@ auto replace(std::string_view const target, unsigned int const option = PCRE2_SU
       }
       auto const start = ov[0];
       auto const end   = ov[1];
-      if (start == PCRE2_UNSET || end == PCRE2_UNSET || append_pos > start || start > end || end > target.size()) {
+      if (not detail::valid_match_offsets(append_pos, start, end, target.size())) {
         return std::unexpected{"NTTP replace: malformed live whole-match offsets"};
       }
       out.append(target.substr(append_pos, start - append_pos));
@@ -2987,3 +3033,5 @@ struct std::formatter<pcrepp::nttp_match_result<Pattern, UseJIT>> : std::formatt
 };
 
 #endif
+
+#undef PCREPP_NOINLINE
