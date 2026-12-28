@@ -28,16 +28,25 @@ auto for_each_regex_named_capture(pcre2_code const* const code, Fn&& fn) -> void
   auto       name_entry_size = uint32_t{};
   PCRE2_SPTR name_table      = nullptr;
 
-  pcre2_pattern_info(code, PCRE2_INFO_NAMECOUNT, &name_count);
-  pcre2_pattern_info(code, PCRE2_INFO_NAMEENTRYSIZE, &name_entry_size);
-  pcre2_pattern_info(code, PCRE2_INFO_NAMETABLE, &name_table);
-  if (not name_table) {
+  if (pcre2_pattern_info(code, PCRE2_INFO_NAMECOUNT, &name_count) != 0 || name_count == 0u) {
+    return;
+  }
+  if (pcre2_pattern_info(code, PCRE2_INFO_NAMEENTRYSIZE, &name_entry_size) != 0 || pcre2_pattern_info(code, PCRE2_INFO_NAMETABLE, &name_table) != 0) {
+    return;
+  }
+  if (not name_table || name_entry_size <= 2u) {
     return;
   }
 
+  auto const max_name_len = static_cast<size_t>(name_entry_size - 2u);
   for (auto i = 0u; i < name_count; ++i) {
-    auto const* const entry = name_table + i * name_entry_size;
-    fn(std::string_view{reinterpret_cast<char const*>(entry + 2)});
+    auto const* const entry    = name_table + static_cast<size_t>(i) * static_cast<size_t>(name_entry_size);
+    auto const* const name_ptr = reinterpret_cast<char const*>(entry + 2);
+    auto const* const nul_pos  = std::char_traits<char>::find(name_ptr, max_name_len, '\0');
+    auto const        name_len = nul_pos ? static_cast<size_t>(nul_pos - name_ptr) : max_name_len;
+    if (not fn(std::string_view{name_ptr, name_len})) {
+      return;
+    }
   }
 }
 
@@ -107,16 +116,15 @@ auto extract_as(match_result const& mr) -> std::expected<T, std::string> {
   if constexpr (Opts.error_on_unknown_keys) {
     auto unknown_name = std::optional<std::string_view>{};
     detail::for_each_regex_named_capture(mr.get_code(), [&](std::string_view const rname) {
-      if (unknown_name) {
-        return;
-      }
       auto found = false;
       [&]<size_t... I>(std::index_sequence<I...>) {
         ((found = found || reflect_t::keys[I] == rname), ...);
       }(std::make_index_sequence<N>{});
       if (not found) {
         unknown_name = rname;
+        return false;
       }
+      return true;
     });
     if (unknown_name) {
       return std::unexpected{std::string{"unknown named capture: "} + std::string{*unknown_name}};
