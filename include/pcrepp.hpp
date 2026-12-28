@@ -1700,10 +1700,9 @@ struct context {
    *
    */
   void release() noexcept {
-    code                        = nullptr;
+    code = nullptr;
     code_owner.reset();
-    has_pattern_limits_         = false;
-    match_context_alloc_failed_ = false;
+    has_pattern_limits_ = false;
   }
 
   /**
