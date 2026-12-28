@@ -1853,8 +1853,14 @@ struct context {
    * @brief 完全一致するかどうかを判定する便利メソッド
    *
    * mr が未初期化の場合は自動で初期化してから検索する。
-   * partial オプション指定時は完全一致を先に試し、失敗した場合だけ
+   * PCRE2_PARTIAL_SOFT 指定時は完全一致を先に試し、失敗した場合だけ
    * ENDANCHORED を外した partial 検索で PCRE2 本来の結果を返す。
+   * PCRE2_PARTIAL_HARD 指定時は完全一致先行を行わず、partial 検索を優先する。
+   *
+   * 注意: PARTIAL_HARD で短い完全一致が返った場合、順序付き代替が全体を消費するか確認するため
+   * partial を外して ANCHORED|ENDANCHORED で再検索する。そのため後続ブランチの partial match は
+   * 検出されない。厳密な末尾固定 partial 判定が必要な場合は
+   * `find(target, 0, PCRE2_ANCHORED | PCRE2_PARTIAL_HARD)` を直接使用する。
    *
    * @param target 判定対象の文字列
    * @param mr マッチ結果を格納するオブジェクト（未初期化でも可）
@@ -1867,8 +1873,31 @@ struct context {
     }
 
     auto constexpr PARTIAL_OPTION_MASK = PCRE2_PARTIAL_HARD | PCRE2_PARTIAL_SOFT;
-    auto const exact_option            = (option & ~PARTIAL_OPTION_MASK) | PCRE2_ANCHORED | PCRE2_ENDANCHORED;
-    auto const exact_result            = find(target, mr, 0uz, exact_option);
+    if ((option & PCRE2_PARTIAL_HARD) != 0) {
+      // PARTIAL_HARD では完全一致先行のバックトラックを行わず、partial 付きで最初から検索する
+      auto const hard_option = (option | PCRE2_ANCHORED) & ~PCRE2_ENDANCHORED;
+      auto const hard_result = find(target, mr, 0uz, hard_option);
+      if (not hard_result) {
+        return std::unexpected{hard_result.error()};
+      }
+      if (*hard_result > 0 && mr.end_pos() == target.size()) {
+        return true;
+      }
+      if (*hard_result <= 0) {
+        return false;
+      }
+      // 短い完全一致のみ返った場合は、全体を消費する順序付き代替を探すために
+      // partial を外して ENDANCHORED で再検索する (HARD と ENDANCHORED は併用不可)
+      auto const full_option = (option & ~PARTIAL_OPTION_MASK) | PCRE2_ANCHORED | PCRE2_ENDANCHORED;
+      auto const full_result = find(target, mr, 0uz, full_option);
+      if (not full_result) {
+        return std::unexpected{full_result.error()};
+      }
+      return *full_result > 0 && mr.end_pos() == target.size();
+    }
+
+    auto const exact_option = (option & ~PARTIAL_OPTION_MASK) | PCRE2_ANCHORED | PCRE2_ENDANCHORED;
+    auto const exact_result = find(target, mr, 0uz, exact_option);
     if (not exact_result) {
       return std::unexpected{exact_result.error()};
     }
@@ -1879,6 +1908,7 @@ struct context {
       return false;
     }
 
+    // PARTIAL_SOFT: 完全一致がなければ partial 検索で PCRE2 本来の結果を返す
     auto const partial_option = (option | PCRE2_ANCHORED) & ~PCRE2_ENDANCHORED;
     auto const partial_result = find(target, mr, 0uz, partial_option);
     if (not partial_result) {
@@ -2672,7 +2702,7 @@ auto replace_unchecked(std::string_view const target, unsigned int const option 
  * @brief NTTP 版 match：正規表現をテンプレート引数で指定する完全一致判定
  *
  * `context::match(target, option)` の NTTP 版。
- * 完全一致を先に試し、partial 指定時の継続判定も PCRE2 の挙動に委ねる。
+ * partial オプションの扱い (`PCRE2_PARTIAL_SOFT` / `PCRE2_PARTIAL_HARD`) は `context::match` と同じ。
  */
 template <fixed_string Pattern, bool UseJIT = true>
 auto match(std::string_view const target, unsigned int const option = 0) -> std::expected<bool, std::string> {
