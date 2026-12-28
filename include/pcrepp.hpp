@@ -50,6 +50,14 @@
 #define PCREPP_ENABLE_FROZENCHARS_NTTP_OVERLOADS 0
 #endif
 
+#if defined(_MSC_VER)
+#define PCREPP_NOINLINE __declspec(noinline)
+#elif defined(__GNUC__) || defined(__clang__)
+#define PCREPP_NOINLINE [[gnu::noinline]]
+#else
+#define PCREPP_NOINLINE
+#endif
+
 #define PCRE2_CODE_UNIT_WIDTH 8
 #include "pcre2.h"
 
@@ -794,6 +802,21 @@ namespace detail {
   inline auto get_tls_match_data(pcre2_code const* const code) -> pcre2_match_data* {
     static thread_local tls_match_data_cache cache;
     return cache.get(code);
+  }
+
+  /**
+   * @brief pcre2_match() の負値エラーコードまたは 0 (ovector 不足) からエラーメッセージを生成する
+   *
+   * 成功パスにエラー生成コードが露出しないよう noinline で切り出す。
+   */
+  [[nodiscard]] PCREPP_NOINLINE inline auto make_match_error(int const rc) -> std::unexpected<std::string> {
+    if (rc == 0) {
+      return std::unexpected{std::string{"Match error: ovector too small to hold all captured substrings"}};
+    }
+    auto       msg  = std::array<PCRE2_UCHAR8, 256uz>{};
+    auto const mrc  = pcre2_get_error_message(rc, msg.data(), msg.size());
+    auto const text = (mrc >= 0) ? std::string{reinterpret_cast<char const*>(msg.data())} : std::string{"Unknown error"};
+    return std::unexpected{"Match error at code " + std::to_string(rc) + ": " + text};
   }
 
   /**
@@ -1651,7 +1674,7 @@ struct context {
    * @param data マッチデータを格納するバッファ
    * @param start 検索開始位置
    * @param option 検索オプション
-   * @return std::expected<int, std::string> マッチしたグループ数、マッチしなかった場合は0、エラーの場合はエラーメッセージを返す
+   * @return std::expected<int, std::string> マッチしたグループ数、マッチしなかった場合は0、エラー（ovector 不足を含む）の場合はエラーメッセージを返す
    */
   auto find(std::string_view const target, pcre2_match_data* const data, size_t const start = 0uz, unsigned int const option = 0) const -> std::expected<int, std::string> {
     if (not code) {
@@ -1664,16 +1687,14 @@ struct context {
       return std::unexpected{"start offset exceeds target size"};
     }
     auto const rc = pcre2_match(code, reinterpret_cast<PCRE2_SPTR8>(target.data()), target.size(), start, effective_match_options(option), data, match_ctx);
-    if (rc >= 0) {
+    if (rc > 0) {
       return rc;
     }
     if (rc == PCRE2_ERROR_NOMATCH) {
       return 0;
     }
-    // PCRE2 エラーコードとメッセージを含めてエラーを返す
-    auto msg = std::array<PCRE2_UCHAR8, 256uz>{};
-    pcre2_get_error_message(rc, msg.data(), msg.size());
-    return std::unexpected{"Match error at code " + std::to_string(rc) + ": " + reinterpret_cast<char const*>(msg.data())};
+    // rc == 0 は「マッチは成功したが ovector に全キャプチャを収容できなかった」を表す
+    return detail::make_match_error(rc);
   }
 
   /**
@@ -1683,7 +1704,7 @@ struct context {
    * @param mr マッチ結果を格納するオブジェクト
    * @param start 検索開始位置
    * @param option 検索オプション (PCRE2_NOTEMPTYなど)
-   * @return std::expected<int, std::string> マッチしたグループ数、マッチしなかった場合は0、エラーの場合はエラーメッセージを返す
+   * @return std::expected<int, std::string> マッチしたグループ数、マッチしなかった場合は0、エラー（ovector 不足を含む）の場合はエラーメッセージを返す
    */
   auto find(std::string_view const target, match_result& mr, size_t const start = 0uz, unsigned int const option = 0) const -> std::expected<int, std::string> {
     mr.clear_match();
@@ -2959,3 +2980,5 @@ struct std::formatter<pcrepp::nttp_match_result<Pattern, UseJIT>> : std::formatt
 };
 
 #endif
+
+#undef PCREPP_NOINLINE
