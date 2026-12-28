@@ -829,23 +829,18 @@ namespace detail {
    * @brief pcre2_substring_number_from_name は NUL 終端文字列を要求するため、
    *        std::string_view を内部バッファにコピーして NUL 終端したうえで呼び出す。
    *
-   * 短い名前は SBO 風の固定バッファで賄い、長さは動的に確保する。
-   * 名前が空の場合は PCRE2_ERROR_NOSUBSTRING (-56) を直接返す。
+   * 名前が空・255 バイト超・埋め込み NUL を含む場合は PCRE2_ERROR_NOSUBSTRING (-56) を返す。
+   * PCRE2 のキャプチャ名最大長は 128 (MAX_NAME_SIZE) のため、255 バイト超は即エラーでよく、
+   * noexcept 呼び出し元でヒープ確保 (std::bad_alloc) を起こさない。
    */
-  inline auto lookup_named_capture(pcre2_code const* code, std::string_view const name) -> int {
-    if (name.empty()) {
+  inline auto lookup_named_capture(pcre2_code const* code, std::string_view const name) noexcept -> int {
+    if (name.empty() || name.size() > 255uz || name.find('\0') != std::string_view::npos) {
       return PCRE2_ERROR_NOSUBSTRING;
     }
-    if (name.size() <= 255uz) {
-      // 短ければスタックバッファにコピー (最大 255 バイト + NUL)
-      auto buf = std::array<char, 256uz>{};
-      std::ranges::copy(name, buf.begin());
-      buf[name.size()] = '\0';
-      return pcre2_substring_number_from_name(code, reinterpret_cast<PCRE2_SPTR8>(buf.data()));
-    }
-    // 長い名前はヒープで
-    auto owned = std::string{name};
-    return pcre2_substring_number_from_name(code, reinterpret_cast<PCRE2_SPTR8>(owned.c_str()));
+    auto buf = std::array<char, 256uz>{};
+    std::ranges::copy(name, buf.begin());
+    buf[name.size()] = '\0';
+    return pcre2_substring_number_from_name(code, reinterpret_cast<PCRE2_SPTR8>(buf.data()));
   }
 
   /// @brief マッチオフセットが対象文字列の範囲内で単調に並んでいるかを検証する
