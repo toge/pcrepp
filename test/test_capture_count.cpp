@@ -23,9 +23,44 @@ TEST_CASE("constexpr capture group counting", "[capture_count]") {
   static_assert(count_capture_groups(R"((*FAIL)(a))") == 1);
   static_assert(count_capture_groups(R"((a)(*F)(b))") == 2);
 
-  // コメント (?#...) 内の ( ) は無視する
-  static_assert(count_capture_groups(R"((?#(no)(no))(a))") == 1);
-  static_assert(count_capture_groups(R"((?#has (paren) inside)(a)(b))") == 2);
+  // コメント (?#...) は PCRE2 仕様どおり最初の ')' で終端する (ネストもエスケープもない)
+  static_assert(count_capture_groups(R"((?# ( )(a))") == 1);
+  static_assert(count_capture_groups(R"((?#\)(a))") == 1);
+  static_assert(count_capture_groups(R"((?#has (paren)(a)(b))") == 2);
+
+  // (*pla:...) 等のアサーション・atomic・script_run 系は本体を走査する非キャプチャグループ
+  static_assert(count_capture_groups(R"((*pla:(a)))") == 1);
+  static_assert(count_capture_groups(R"((*nla:(a)))") == 1);
+  static_assert(count_capture_groups(R"((*plb:(a)))") == 1);
+  static_assert(count_capture_groups(R"((*nlb:(a)))") == 1);
+  static_assert(count_capture_groups(R"((*napla:(a)))") == 1);
+  static_assert(count_capture_groups(R"((*naplb:(a)))") == 1);
+  static_assert(count_capture_groups(R"((*atomic:(a)))") == 1);
+  static_assert(count_capture_groups(R"((*sr:(a)))") == 1);
+  static_assert(count_capture_groups(R"((*asr:(a)))") == 1);
+  static_assert(count_capture_groups(R"((*script_run:(a)))") == 1);
+  static_assert(count_capture_groups(R"((*atomic_script_run:(a)))") == 1);
+
+  // (?C"...") 文字列コールアウト内の括弧は無視する
+  static_assert(count_capture_groups(R"((?C"a(b)c")(a))") == 1);
+  static_assert(count_capture_groups(R"((?C'a(b)c')(a))") == 1);
+
+  // クラス先頭の空 \Q\E は class_start を維持し、直後の ']' はクラス終端にならない
+  static_assert(count_capture_groups(R"([\Q\E](a))") == 0);
+  static_assert(count_capture_groups(R"([\Q\E]x](a))") == 1);
+  static_assert(count_capture_groups(R"([\E](a)](b))") == 1);
+  static_assert(count_capture_groups(R"([\Q\E^](a)](b))") == 1);
+  static_assert(count_capture_groups(R"([^^](a))") == 1);
+  static_assert(count_capture_groups(R"((?<*(a)))") == 1);
+
+  // 長名アサーション・scan_substring・文字列コールアウト (二重化/各種デリミタ)
+  static_assert(count_capture_groups(R"P((*positive_lookahead:(a)))P") == 1);
+  static_assert(count_capture_groups(R"P((a)(*scan_substring:(1)a)(b))P") == 2);
+  static_assert(count_capture_groups(R"P((a)(*scs:(1)(b)))P") == 2);
+  static_assert(count_capture_groups(R"P((?C"a""(b)""c")(a))P") == 1);
+  static_assert(count_capture_groups(R"P((?C{a(b)c})(a))P") == 1);
+  static_assert(count_capture_groups(R"P((?C"")(a))P") == 1);
+  static_assert(count_capture_groups(R"P((*MARK:foo(bar)(a))P") == 1);
 
   // \Q...\E 内の ( ) はリテラル
   static_assert(count_capture_groups(R"(\Q(a)(b)\E(c))") == 1);
