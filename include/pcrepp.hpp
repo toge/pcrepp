@@ -853,18 +853,25 @@ namespace detail {
     return cache.get(code);
   }
 
-  using jit_compile_fn = int (*)(pcre2_code*, uint32_t);
+#ifdef PCREPP_ENABLE_TEST_HOOKS
+  using jit_compile_fn = int (*)(pcre2_code*, uint32_t) noexcept;
 
-  /// @brief テスト用フック: 非 null の場合は JIT コンパイルに使用する (通常は nullptr)
-  inline std::atomic<jit_compile_fn> jit_compile_factory{nullptr};
+  /// @brief テスト用フック: PCREPP_ENABLE_TEST_HOOKS 定義時のみ有効 (通常は nullptr)
+  inline thread_local jit_compile_fn jit_compile_factory = nullptr;
 
-  /// @brief JIT コンパイルを実行する
-  inline auto compile_jit(pcre2_code* const code, uint32_t const flags) -> int {
-    if (auto const factory = jit_compile_factory.load(std::memory_order_acquire)) {
-      return factory(code, flags);
+  /// @brief JIT コンパイルを実行する (テストフックで差し替え可能)
+  inline auto compile_jit(pcre2_code* const code, uint32_t const flags) noexcept -> int {
+    if (jit_compile_factory) {
+      return jit_compile_factory(code, flags);
     }
     return pcre2_jit_compile(code, flags);
   }
+#else
+  /// @brief JIT コンパイルを実行する
+  inline auto compile_jit(pcre2_code* const code, uint32_t const flags) noexcept -> int {
+    return pcre2_jit_compile(code, flags);
+  }
+#endif
 
   /// @brief デフォルト構築 std::string_view の nullptr を PCRE2 が拒否しないよう空文字リテラルへフォールバックする
   inline auto to_pcre2_sptr(std::string_view const sv) noexcept -> PCRE2_SPTR8 {
@@ -1605,12 +1612,16 @@ struct context {
   /**
    * @brief 正規表現のコンパイル
    *
-   * UseJITフラグが立っている場合はJITコンパイルも行う
+   * UseJITフラグが立っている場合はJITコンパイルも行う。
+   * JIT コンパイルに失敗した場合 (実行可能メモリ確保拒否・JIT 非対応構文・非 JIT ビルド等) は
+   * インタプリタにフォールバックして成功を返す (JIT 有効可否は jit_size() > 0 で確認可能)。
    * @param src 正規表現のパターン文字列
    * @param option コンパイルオプション (PCRE2_UTF, PCRE2_CASELESSなど)
    * @return std::expected<void, std::string> 失敗ならエラーメッセージを返す
    */
   auto compile(std::string_view const src, unsigned int const option = 0) -> std::expected<void, std::string> {
+    static_assert(not UseJIT || (JITFlags != 0u && (JITFlags & ~(PCRE2_JIT_COMPLETE | PCRE2_JIT_PARTIAL_SOFT | PCRE2_JIT_PARTIAL_HARD | PCRE2_JIT_INVALID_UTF)) == 0u),
+                  "JITFlags must contain only PCRE2_JIT_COMPLETE/PARTIAL_SOFT/PARTIAL_HARD/INVALID_UTF and be non-zero");
     release();
 
     auto       ec = 0;
@@ -1621,14 +1632,16 @@ struct context {
       pcre2_get_error_message(ec, msg.data(), msg.size());
       return std::unexpected{"Compile error at offset " + std::to_string(eo) + ": " + reinterpret_cast<char const*>(msg.data())};
     }
+    // compile_jit は noexcept だが、所有者を先に設定して以降の例外でも確実に解放する
+    this->code_owner = std::shared_ptr<pcre2_code>{c, [](pcre2_code* const owned) noexcept { pcre2_code_free(owned); }};
+    this->code       = c;
+
     if constexpr (UseJIT) {
       // JIT 非対応環境 (Emscripten / W^X / SELinux / macOS hardened runtime 等)、
-      // JIT 非対応構文、実行可能メモリ確保失敗 (NOMEMORY)、不正フラグでもインタプリタで
+      // JIT 非対応構文、実行可能メモリ確保失敗 (NOMEMORY) でもインタプリタで
       // 実行できるため、JIT コンパイル失敗時はフォールバックしてコンパイルを成功させる
       std::ignore = detail::compile_jit(c, JITFlags);
     }
-    this->code_owner = std::shared_ptr<pcre2_code>{c, [](pcre2_code* const owned) noexcept { pcre2_code_free(owned); }};
-    this->code       = c;
 
     auto       heap_limit      = uint32_t{};
     auto       depth_limit     = uint32_t{};

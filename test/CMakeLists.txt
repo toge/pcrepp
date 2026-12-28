@@ -109,6 +109,7 @@ if(EMSCRIPTEN)
 endif()
 
 target_include_directories(all_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(all_test PRIVATE PCREPP_ENABLE_TEST_HOOKS=1)
 target_compile_features(all_test PRIVATE cxx_std_23)
 add_test(NAME all_test COMMAND all_test)
 
