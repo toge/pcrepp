@@ -6,7 +6,7 @@
 #include <vector>
 
 TEST_CASE("issue #53: iterator keeps error state alive after temporary range is destroyed", "[issue53][iteration]") {
-  auto       ctx = pcrepp::context<>::create(R"(a|((b+)+c))").value();
+  auto ctx = pcrepp::context<>::create(R"(a|((b+)+c))").value();
   ctx.set_depth_limit(10u);
   auto const input = "a" + std::string(20uz, 'b') + 'x';
 
@@ -17,8 +17,8 @@ TEST_CASE("issue #53: iterator keeps error state alive after temporary range is 
 }
 
 TEST_CASE("issue #53: concurrent iteration over a shared const match_range is safe", "[issue53][iteration]") {
-#ifndef __EMSCRIPTEN__
-  auto       ctx = pcrepp::context<>::create(R"(a|((b+)+c))").value();
+#if !defined(__EMSCRIPTEN__) && !defined(__wasi__)
+  auto ctx = pcrepp::context<>::create(R"(a|((b+)+c))").value();
   ctx.set_depth_limit(10u);
   auto const input = "a" + std::string(20uz, 'b') + 'x';
   auto const range = ctx.find_all(input);
@@ -33,17 +33,22 @@ TEST_CASE("issue #53: concurrent iteration over a shared const match_range is sa
       auto it = range.begin();
       ++it;
       results[static_cast<size_t>(i)] = std::string{it.error()};
+      // 反復と並行して共有 range の読み取りパスを通す
+      (void)static_cast<bool>(range);
+      (void)range.error();
     });
   }
   for (auto& t : threads) {
     t.join();
   }
 
+  CHECK_FALSE(static_cast<bool>(range));
+  CHECK(range.error().find("code " + std::to_string(PCRE2_ERROR_DEPTHLIMIT)) != std::string::npos);
   for (auto const& result : results) {
     CHECK(result.find("code " + std::to_string(PCRE2_ERROR_DEPTHLIMIT)) != std::string::npos);
   }
 #else
-  // Emscripten: std::thread 未対応のためスキップ
+  // Emscripten / WASI: std::thread 未対応のためスキップ
   CHECK(true);
 #endif
 }

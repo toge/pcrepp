@@ -78,9 +78,9 @@ TEST_CASE("match_range copy and move share error state", "[match_range][copy]") 
   auto       range3 = std::move(range1);      // ムーブ
 
   CHECK(range2.first.error_state == range2.error_state);
-  CHECK(range2.last.error_state == range2.error_state);
+  CHECK(range2.last.error_state == nullptr);
   CHECK(range3.first.error_state == range3.error_state);
-  CHECK(range3.last.error_state == range3.error_state);
+  CHECK(range3.last.error_state == nullptr);
   CHECK(range2.error_state == range3.error_state);
 }
 

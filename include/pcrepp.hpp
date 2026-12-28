@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <charconv>
 #include <concepts>
 #include <cstring>
@@ -8,7 +9,6 @@
 #include <iterator>
 #include <limits>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <ranges>
 #include <string>
@@ -823,23 +823,31 @@ namespace detail {
   /**
    * @brief match_range / iterator が共有するエラー状態
    *
-   * エラーは最初の 1 回だけ記録する。const match_range を複数スレッドで反復しても
-   * メッセージが書き換わり続けないため、ロック解除後に返した string_view も有効。
+   * エラーは最初の 1 回だけ記録し、それ以降は変更しない。const match_range を複数スレッドで
+   * 反復してもメッセージが書き換わらないため、取得した string_view も有効。
    */
   struct match_error_state {
-    mutable std::mutex mutex;
-    std::string        message;
+    std::atomic<std::string*> message{nullptr};
+
+    match_error_state()                                     = default;
+    match_error_state(match_error_state const&)             = delete;
+    auto operator=(match_error_state const&) -> match_error_state& = delete;
+    ~match_error_state() { delete message.load(std::memory_order_relaxed); }
 
     auto set(std::string_view const msg) -> void {
-      std::lock_guard<std::mutex> const lock{mutex};
-      if (message.empty()) {
-        message = msg;
+      if (message.load(std::memory_order_relaxed) != nullptr) {
+        return;
+      }
+      auto* p        = new std::string{msg};
+      auto* expected = static_cast<std::string*>(nullptr);
+      if (not message.compare_exchange_strong(expected, p, std::memory_order_release, std::memory_order_relaxed)) {
+        delete p;
       }
     }
 
     auto get() const noexcept -> std::string_view {
-      std::lock_guard<std::mutex> const lock{mutex};
-      return message;
+      auto const* p = message.load(std::memory_order_acquire);
+      return p ? std::string_view{*p} : std::string_view{};
     }
   };
 
@@ -1282,7 +1290,7 @@ inline auto match_result::to_tuple() const noexcept -> detail::string_view_tuple
  * @tparam UseJIT JIT コンパイルを使用するか
  * @tparam JITFlags コンテキストの JIT コンパイルフラグ
  * @note 構築時または `operator++()` でマッチエラーが発生した場合、`error_state` にエラーを記録して終端状態になる。
- *       記録したエラーは `error()` で取得できる。
+ *       記録したエラーは `error()` で取得できる。`err` が nullptr の場合はエラーを記録しない。
  */
 template <bool UseJIT, unsigned JITFlags>
 struct iterator {
@@ -1334,6 +1342,7 @@ struct iterator {
  * @tparam JITFlags コンテキストの JIT コンパイルフラグ
  * @note 初期化時または反復中にマッチエラーが発生すると `error()` にメッセージが設定され、
  *       `operator bool()` は `false` を返し、イテレーションは終端に遷移する。
+ *       コピーされた `match_range` およびそのイテレータはエラー状態を共有する。
  */
 template <bool UseJIT, unsigned JITFlags = PCRE2_JIT_COMPLETE>
 struct match_range : std::ranges::view_interface<match_range<UseJIT, JITFlags>> {
@@ -1343,14 +1352,17 @@ struct match_range : std::ranges::view_interface<match_range<UseJIT, JITFlags>> 
 
   match_range() = default;
   match_range(iterator<UseJIT, JITFlags> f, iterator<UseJIT, JITFlags> l)
-      : error_state(f.error_state ? std::move(f.error_state) : std::make_shared<detail::match_error_state>()), first(std::move(f)), last(std::move(l)) {
+      : error_state(f.error_state ? std::move(f.error_state)
+                                  : (l.error_state ? std::move(l.error_state) : std::make_shared<detail::match_error_state>())),
+        first(std::move(f)),
+        last(std::move(l)) {
     first.error_state = error_state;
     last.error_state  = error_state;
   }
   match_range(context<UseJIT, JITFlags> const& c, std::string_view const target, unsigned int const option, size_t const start)
       : error_state(std::make_shared<detail::match_error_state>()),
         first(&c, target, start, option, false, error_state),
-        last(&c, target, start, option, true, error_state) {}
+        last(&c, target, start, option, true) {}
   match_range(match_range const& other)                    = default;
   match_range(match_range&& other) noexcept                = default;
   auto operator=(match_range const& other) -> match_range& = default;
