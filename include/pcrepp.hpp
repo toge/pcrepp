@@ -1813,6 +1813,11 @@ struct context {
    * ENDANCHORED を外した partial 検索で PCRE2 本来の結果を返す。
    * PCRE2_PARTIAL_HARD 指定時は完全一致先行を行わず、partial 検索を優先する。
    *
+   * 注意: PARTIAL_HARD で短い完全一致が返った場合、順序付き代替が全体を消費するか確認するため
+   * partial を外して ANCHORED|ENDANCHORED で再検索する。そのため後続ブランチの partial match は
+   * 検出されない。厳密な末尾固定 partial 判定が必要な場合は
+   * `find(target, 0, PCRE2_ANCHORED | PCRE2_PARTIAL_HARD)` を直接使用する。
+   *
    * @param target 判定対象の文字列
    * @param mr マッチ結果を格納するオブジェクト（未初期化でも可）
    * @param option マッチオプション
@@ -2653,7 +2658,7 @@ auto replace_unchecked(std::string_view const target, unsigned int const option 
  * @brief NTTP 版 match：正規表現をテンプレート引数で指定する完全一致判定
  *
  * `context::match(target, option)` の NTTP 版。
- * 完全一致を先に試し、partial 指定時の継続判定も PCRE2 の挙動に委ねる。
+ * partial オプションの扱い (`PCRE2_PARTIAL_SOFT` / `PCRE2_PARTIAL_HARD`) は `context::match` と同じ。
  */
 template <fixed_string Pattern, bool UseJIT = true>
 auto match(std::string_view const target, unsigned int const option = 0) -> std::expected<bool, std::string> {
