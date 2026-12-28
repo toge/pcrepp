@@ -13,10 +13,16 @@ TEST_CASE("issue #62: match and split reuse TLS match data across patterns", "[i
   CHECK(*big.match("abc"));
   CHECK(*small.match("a"));
 
-  auto const case_ctx = pcrepp::context<>::create("a").value();
-  auto const parts    = case_ctx.split("Aa", PCRE2_CASELESS);
-  REQUIRE(parts);
-  CHECK(*parts == std::vector<std::string_view>{"", "", ""});
+  auto const case_ctx   = pcrepp::context<>::create("a", PCRE2_CASELESS).value();
+  auto const case_parts = case_ctx.split("Aa");
+  REQUIRE(case_parts);
+  CHECK(*case_parts == std::vector<std::string_view>{"", "", ""});
+
+  // 実行時オプション (PCRE2_NOTBOL) が複数マッチの各反復に伝播する
+  auto const line_ctx     = pcrepp::context<>::create("^a", PCRE2_MULTILINE).value();
+  auto const noteol_parts = line_ctx.split("a\na\na", PCRE2_NOTBOL);
+  REQUIRE(noteol_parts);
+  CHECK(*noteol_parts == std::vector<std::string_view>{"a\n", "\n", ""});
 }
 
 TEST_CASE("issue #62: uncompiled context reports errors for match and split", "[issue62][errors]") {
