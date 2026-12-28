@@ -853,6 +853,19 @@ namespace detail {
     return cache.get(code);
   }
 
+  using jit_compile_fn = int (*)(pcre2_code*, uint32_t);
+
+  /// @brief テスト用フック: 非 null の場合は JIT コンパイルに使用する (通常は nullptr)
+  inline std::atomic<jit_compile_fn> jit_compile_factory{nullptr};
+
+  /// @brief JIT コンパイルを実行する
+  inline auto compile_jit(pcre2_code* const code, uint32_t const flags) -> int {
+    if (auto const factory = jit_compile_factory.load(std::memory_order_acquire)) {
+      return factory(code, flags);
+    }
+    return pcre2_jit_compile(code, flags);
+  }
+
   /// @brief デフォルト構築 std::string_view の nullptr を PCRE2 が拒否しないよう空文字リテラルへフォールバックする
   inline auto to_pcre2_sptr(std::string_view const sv) noexcept -> PCRE2_SPTR8 {
     return reinterpret_cast<PCRE2_SPTR8>(sv.data() ? sv.data() : "");
@@ -1609,18 +1622,10 @@ struct context {
       return std::unexpected{"Compile error at offset " + std::to_string(eo) + ": " + reinterpret_cast<char const*>(msg.data())};
     }
     if constexpr (UseJIT) {
-      if (auto const jrc = pcre2_jit_compile(c, JITFlags); jrc < 0) {
-        auto jit_available = 0;
-        pcre2_config(PCRE2_CONFIG_JIT, &jit_available);
-        if (!jit_available) {
-          // JIT 非対応環境 (Emscripten 等) では JIT をスキップして Interpreter にフォールバック
-        } else {
-          auto msg = std::array<PCRE2_UCHAR8, 256uz>{};
-          pcre2_get_error_message(jrc, msg.data(), msg.size());
-          pcre2_code_free(c);
-          return std::unexpected{"JIT compile error: " + std::string{reinterpret_cast<char const*>(msg.data())}};
-        }
-      }
+      // JIT 非対応環境 (Emscripten / W^X / SELinux / macOS hardened runtime 等)、
+      // JIT 非対応構文、実行可能メモリ確保失敗 (NOMEMORY)、不正フラグでもインタプリタで
+      // 実行できるため、JIT コンパイル失敗時はフォールバックしてコンパイルを成功させる
+      std::ignore = detail::compile_jit(c, JITFlags);
     }
     this->code_owner = std::shared_ptr<pcre2_code>{c, [](pcre2_code* const owned) noexcept { pcre2_code_free(owned); }};
     this->code       = c;
