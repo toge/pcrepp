@@ -587,14 +587,13 @@ TEST_CASE("context find with start offset", "[find][h7]") {
   CHECK(res->get(0uz) == "456");
 }
 
-TEST_CASE("JIT compile failure path is representable", "[compile][h8]") {
-  // 無効 JIT フラグで失敗経路を通す（環境差を考慮して成功も許容）
-  auto const res = pcrepp::context<true, 0u>::create(R"(\d+)");
-  if (!res) {
-    CHECK(res.error().find("JIT compile error") != std::string::npos);
-  } else {
-    SUCCEED();
-  }
+TEST_CASE("JIT-enabled context compiles and matches", "[compile][h8]") {
+  auto const res = pcrepp::context<true>::create(R"(\d+)");
+  REQUIRE(res.has_value());
+  auto const m = res->find("abc 123");
+  REQUIRE(m.has_value());
+  CHECK(static_cast<bool>(*m));
+  CHECK((*m).get(0uz) == "123");
 }
 
 TEST_CASE("runtime create failure exposes error text", "[context][h16]") {
