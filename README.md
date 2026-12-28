@@ -107,6 +107,7 @@ cmake -B build-lib -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpk
 - **`split_view(target, option)`**: `std::generator<std::expected<std::string_view, std::string>>` を返す lazy 分割 API です（C++23）。
 - **`capture_count()` / `named_captures()` / `pattern_size()` / `jit_size()` / `options()`**: パターン情報を取得します。
 - **`set_match_limit()` / `set_depth_limit()` / `set_heap_limit()` / `set_offset_limit()`**: PCRE2 の match context 制限を設定します。
+- **`clear_limits()`**: 実行時に設定した制限をすべて解除し、可能なら JIT 実行へ復帰します（パターン内蔵の `(*LIMIT_...)` は解除できません）。
 
 ### `pcrepp::find<"..."> / pcrepp::find_all<"...">` (NTTP API)
 

@@ -1756,8 +1756,10 @@ struct context {
 
   /// @brief set_*_limit で設定した実行時制限をすべて解除し、可能なら JIT 実行へ復帰する
   ///
-  /// パターンに埋め込まれた (*LIMIT_MATCH=...) 等の inline 制限はコンパイル済みコードに
-  /// 焼き込まれているため解除できない。inline 制限が残る場合はインタプリタで実行される。
+  /// パターンに埋め込まれた (*LIMIT_MATCH=...) / (*LIMIT_DEPTH=...) / (*LIMIT_HEAP=...) 等の
+  /// inline 制限はコンパイル済みコードに焼き込まれているため解除できない。
+  /// (*LIMIT_DEPTH=...) / (*LIMIT_HEAP=...) を含む場合は JIT 非対応のため、
+  /// clear_limits() 後もインタプリタで実行される。
   auto clear_limits() noexcept -> context& {
     if (match_ctx) {
       pcre2_match_context_free(match_ctx);
