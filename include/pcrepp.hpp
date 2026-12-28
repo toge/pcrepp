@@ -325,7 +325,7 @@ namespace detail {
         if (ch == '\\' && i + 1uz < pattern.size() && pattern[i + 1uz] == 'E') {
           ++i;  // 'E' をスキップ
           in_literal = false;
-        } else {
+        } else if (in_class) {
           // 空の \Q\E 以外はクラス先頭の ']' リテラル状態を解除する
           class_start = false;
         }
@@ -346,8 +346,17 @@ namespace detail {
             ++i;  // Q 自体をスキップ
             continue;
           }
+          // 単独の \E もゼロ幅で、クラス先頭状態を維持する
+          if (i + 1uz < pattern.size() && pattern[i + 1uz] == 'E') {
+            ++i;
+            continue;
+          }
           class_start = false;
           escaped = true;
+          continue;
+        }
+        if (ch == '^' && class_start) {
+          // 先頭 (空の \Q\E / \E の後を含む) の ^ は否定修飾子
           continue;
         }
         if (class_sub_end != '\0') {
@@ -399,10 +408,6 @@ namespace detail {
       if (ch == '[') {
         in_class    = true;
         class_start = true;
-        if (i + 1uz < pattern.size() && pattern[i + 1uz] == '^') {
-          ++i;
-          class_start = true;
-        }
         continue;
       }
       if (extended_mode && ch == '#') {
@@ -467,38 +472,59 @@ namespace detail {
         continue;
       }
 
-      // (?C"..." ) / (?C'...') 文字列コールアウト: 引用符内の括弧を構文として解釈しない
-      if (i + 3uz < pattern.size() && pattern[i + 1uz] == '?' && pattern[i + 2uz] == 'C' &&
-          (pattern[i + 3uz] == '"' || pattern[i + 3uz] == '\'')) {
-        auto const quote = pattern[i + 3uz];
-        auto       j     = i + 4uz;
-        while (j < pattern.size() && pattern[j] != quote) {
-          ++j;
+      // (?C"..." ) 等の文字列コールアウト: 8 種のデリミタと二重化デリミタに対応し、
+      // 文字列内の括弧を構文として解釈しない
+      if (i + 3uz < pattern.size() && pattern[i + 1uz] == '?' && pattern[i + 2uz] == 'C') {
+        auto const open     = pattern[i + 3uz];
+        auto const close    = (open == '{') ? '}' : open;
+        auto const is_delim = open == '"' || open == '\'' || open == '`' || open == '^' || open == '%' || open == '#' || open == '$' || open == '{';
+        if (is_delim) {
+          auto j = i + 4uz;
+          while (j < pattern.size()) {
+            if (pattern[j] == close) {
+              if (j + 1uz < pattern.size() && pattern[j + 1uz] == close) {
+                j += 2uz;  // 二重化されたデリミタはリテラル
+                continue;
+              }
+              break;
+            }
+            ++j;
+          }
+          if (j < pattern.size() && j + 1uz < pattern.size() && pattern[j + 1uz] == ')') {
+            // 有効な文字列コールアウトは閉じデリミタ + ')' まで消費する (グループ深度に影響しない)
+            i = j + 1uz;
+            continue;
+          }
+          // 不正な形のフォールバック: グループとして扱い、括弧の対応を保つ
+          if (group_depth < extended_stack.size()) {
+            extended_stack[group_depth]  = extended_mode;
+            no_capture_stack[group_depth] = no_capture_mode;
+          }
+          ++group_depth;
+          if (br_depth > 0uz) {
+            ++br_parens;
+          }
+          i = (j < pattern.size()) ? j : pattern.size() - 1uz;
+          continue;
         }
-        if (group_depth < extended_stack.size()) {
-          extended_stack[group_depth]  = extended_mode;
-          no_capture_stack[group_depth] = no_capture_mode;
-        }
-        ++group_depth;
-        if (br_depth > 0uz) {
-          ++br_parens;
-        }
-        i = (j < pattern.size()) ? j : pattern.size() - 1uz;
-        continue;
       }
 
       // (*VERB) または (*name:body) 形式の非キャプチャグループ
       if (i + 1uz < pattern.size() && pattern[i + 1uz] == '*') {
-        auto const verb_start = i + 2uz;
-        auto       j          = verb_start;
+        auto const verb_start        = i + 2uz;
+        auto       j                 = verb_start;
         while (j < pattern.size() && pattern[j] != ':' && pattern[j] != ')') {
           ++j;
         }
-        auto const verb          = pattern.substr(verb_start, j - verb_start);
-        auto const is_group_like = verb == "pla" || verb == "nla" || verb == "plb" || verb == "nlb" ||
-                                   verb == "napla" || verb == "naplb" ||
-                                   verb == "atomic" || verb == "sr" || verb == "asr" ||
-                                   verb == "script_run" || verb == "atomic_script_run";
+        auto const verb              = pattern.substr(verb_start, j - verb_start);
+        auto const is_scan_substring = verb == "scan_substring" || verb == "scs";
+        auto const is_group_like     = is_scan_substring || verb == "pla" || verb == "nla" || verb == "plb" || verb == "nlb" ||
+                                       verb == "napla" || verb == "naplb" ||
+                                       verb == "positive_lookahead" || verb == "negative_lookahead" ||
+                                       verb == "positive_lookbehind" || verb == "negative_lookbehind" ||
+                                       verb == "non_atomic_positive_lookahead" || verb == "non_atomic_positive_lookbehind" ||
+                                       verb == "atomic" || verb == "sr" || verb == "asr" ||
+                                       verb == "script_run" || verb == "atomic_script_run";
         if (j < pattern.size() && pattern[j] == ':' && is_group_like) {
           // 本体は通常グループと同様に走査する (内側のキャプチャは数える)
           if (group_depth < extended_stack.size()) {
@@ -510,6 +536,14 @@ namespace detail {
             ++br_parens;
           }
           i = j;  // ':' までスキップ
+          if (is_scan_substring && i + 1uz < pattern.size() && pattern[i + 1uz] == '(') {
+            // ':' 直後の (grouplist) は参照リストでありキャプチャグループではない
+            auto k = i + 2uz;
+            while (k < pattern.size() && pattern[k] != ')') {
+              ++k;
+            }
+            i = (k < pattern.size()) ? k : pattern.size() - 1uz;
+          }
           continue;
         }
         in_verb = true;

@@ -48,6 +48,15 @@ TEST_CASE("constexpr capture group counting", "[capture_count]") {
   // クラス先頭の空 \Q\E は class_start を維持し、直後の ']' はクラス終端にならない
   static_assert(count_capture_groups(R"([\Q\E](a))") == 0);
   static_assert(count_capture_groups(R"([\Q\E]x](a))") == 1);
+  static_assert(count_capture_groups(R"([\E](a)](b))") == 1);
+  static_assert(count_capture_groups(R"([\Q\E^](a)](b))") == 1);
+
+  // 長名アサーション・scan_substring・文字列コールアウト (二重化/各種デリミタ)
+  static_assert(count_capture_groups(R"P((*positive_lookahead:(a)))P") == 1);
+  static_assert(count_capture_groups(R"P((a)(*scan_substring:(1)a)(b))P") == 2);
+  static_assert(count_capture_groups(R"P((?C"a""(b)""c")(a))P") == 1);
+  static_assert(count_capture_groups(R"P((?C{a(b)c})(a))P") == 1);
+  static_assert(count_capture_groups(R"P((*MARK:foo(bar)(a))P") == 1);
 
   // \Q...\E 内の ( ) はリテラル
   static_assert(count_capture_groups(R"(\Q(a)(b)\E(c))") == 1);
