@@ -1872,6 +1872,21 @@ struct context {
     return *this;
   }
 
+  /// @brief set_*_limit で設定した実行時制限をすべて解除し、可能なら JIT 実行へ復帰する
+  ///
+  /// パターンに埋め込まれた (*LIMIT_MATCH=...) / (*LIMIT_DEPTH=...) / (*LIMIT_HEAP=...) 等の
+  /// inline 制限はコンパイル済みコードに焼き込まれているため解除できない。
+  /// (*LIMIT_DEPTH=...) / (*LIMIT_HEAP=...) を含む場合は JIT 非対応のため、
+  /// clear_limits() 後もインタプリタで実行される。
+  auto clear_limits() noexcept -> context& {
+    if (match_ctx) {
+      pcre2_match_context_free(match_ctx);
+      match_ctx = nullptr;
+    }
+    has_match_context_limits_ = false;
+    return *this;
+  }
+
   /**
    * @brief 文字列に対して正規表現を検索し、マッチ結果を低レベルな pcre2_match_data に格納する
    *
