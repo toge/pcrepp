@@ -36,9 +36,16 @@ TEST_CASE("issue #55: count_capture_groups matches PCRE2 for comments and verb g
   check_count(R"P((*non_atomic_positive_lookbehind:(a)))P", 1);
   check_count(R"P((a)(*scan_substring:(1)a)(b))P", 2);
   check_count(R"P((a)(*scs:(1)a)(b))P", 2);
+  check_count(R"P((a)(*scs:(1)(b)))P", 2);
+  check_count(R"P((?<n>a)(*scs:(<n>)(b)))P", 2);
+  check_count(R"P((?<n>a)(*scs:('n')(b)))P", 2);
+  check_count(R"P((?|(*scs:(1)(a)|(b))|(c)))P", 2);
   check_count(R"P((?n:(*positive_lookahead:(a))(b)))P", 0);
   check_count(R"P((?|(*atomic:(a)|(b))|(c)))P", 2);
   check_count(R"P((?|(a)(*scan_substring:(1)a)|(b)(c)))P", 2);
+  check_count(R"P((?<*a))P", 0);
+  check_count(R"P((?<*(a)))P", 1);
+  check_count(R"P((?|(?<*(a))|(b)))P", 1);
 
   // (*VERB) の引数は最初の ')' で終端する
   check_count(R"P((*MARK:foo(bar)(a))P", 1);
@@ -58,6 +65,9 @@ TEST_CASE("issue #55: count_capture_groups ignores parentheses in callout string
   check_count(R"P((?C#a(b)c#)(a))P", 1);
   check_count(R"P((?C$a(b)c$)(a))P", 1);
   check_count(R"P((?C{a}}b})(a))P", 1);
+  check_count(R"P((?C"a""")(a))P", 1);
+  check_count(R"P((?C{a}}})(a))P", 1);
+  check_count(R"P((?C"")(a))P", 1);
   check_count(R"P((?x)(?C#a(b)c#)(a))P", 1);
   check_count(R"P((?|(?C{a)b})(c)|(d)))P", 1);
   check_count(R"P((?|(?C"a)b")(c)|(d)))P", 1);
@@ -71,6 +81,11 @@ TEST_CASE("issue #55: count_capture_groups ignores parentheses in callout string
   check_count(R"P([^\E](a)](b))P", 1);
   check_count(R"P([\Q\E^](a)](b))P", 1);
   check_count(R"P([\E^](a)](b))P", 1);
+  check_count(R"P([^^](a))P", 1);
+  check_count(R"P([^\Q\E^](a))P", 1);
+  check_count(R"P([\Q\E^^](a))P", 1);
+  check_count(R"P([\E^^](a))P", 1);
+  check_count(R"P([^\Q\E^](a)](b))P", 2);
   check_count(R"P([\Q\E^a])P", 0);
 
   // 空 \Q\E 直後の ^ は否定修飾子として働く

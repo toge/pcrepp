@@ -235,10 +235,13 @@ namespace detail {
    *
    * 加算されないもの：
    * - `(?:...)` : 非キャプチャグループ
-   * - `(?=...)` / `(?!...)` / `(?<=...)` / `(?<!...)` : lookaround
+   * - `(?=...)` / `(?!...)` / `(?<=...)` / `(?<!...)` / `(?<*...)` : lookaround
    * - `(?>...)` : atomic group
-   * - `(?#...)` : コメント
-   * - `(*VERB...)` (例: `(*MARK:foo)`, `(*FAIL)`, `(*ACCEPT)`, `(*F)`) : 制御動詞
+   * - `(?#...)` : コメント (ネスト・エスケープなしで最初の `)` で終端)
+   * - `(*VERB...)` (例: `(*MARK:foo)`, `(*FAIL)`, `(*ACCEPT)`, `(*F)`) : 制御動詞 (引数は最初の `)` まで)
+   * - `(*pla:...)` / `(*atomic:...)` / `(*script_run:...)` / `(*scan_substring:(grouplist)...)` 等の非キャプチャグループ自身
+     (本体は通常どおり走査し、内側のキャプチャは加算する)
+   * - `(?C"..." )` 文字列コールアウト内の括弧 (8 種のデリミタと二重化デリミタに対応)
    * - `(?|...)` 自身は非キャプチャ (内部の最大分岐キャプチャ数が採用される)
    * - `(?(cond)...)` / `(?R)` / `(?1)` 等の再帰・条件・部分式呼び出し
    * - エスケープされた括弧 `\(` / `\)`
@@ -292,6 +295,7 @@ namespace detail {
     auto in_verb        = false;  // (*VERB...) 内
     auto escaped       = false;
     auto class_start   = false;
+    auto class_negated = false;
     auto class_sub_end = '\0';  // POSIX [:...:] / [. ... .] / [=...=]
 
     auto const finalize_inner_branch_reset = [&]() -> size_t {
@@ -355,8 +359,9 @@ namespace detail {
           escaped = true;
           continue;
         }
-        if (ch == '^' && class_start) {
-          // 先頭 (空の \Q\E / \E の後を含む) の ^ は否定修飾子
+        if (ch == '^' && class_start && !class_negated) {
+          // 先頭 (空の \Q\E / \E の後を含む) の最初の ^ のみが否定修飾子
+          class_negated = true;
           continue;
         }
         if (class_sub_end != '\0') {
@@ -406,8 +411,9 @@ namespace detail {
         continue;
       }
       if (ch == '[') {
-        in_class    = true;
-        class_start = true;
+        in_class      = true;
+        class_start   = true;
+        class_negated = false;
         continue;
       }
       if (extended_mode && ch == '#') {
@@ -691,7 +697,7 @@ namespace detail {
           if (marker == '<') {
             if (i + 3uz < pattern.size()) {
               auto const next = pattern[i + 3uz];
-              if (next != '=' && next != '!') {
+              if (next != '=' && next != '!' && next != '*') {
                 is_capture = true;  // (?<name>...)
               }
             }
