@@ -1719,7 +1719,9 @@ struct context {
   /// JIT 実行時もこの制限は尊重される (PCRE2 10.43 以降)
   auto set_match_limit(uint32_t const limit) -> context& {
     ensure_match_context();
-    pcre2_set_match_limit(match_ctx, limit);
+    if (match_ctx) {
+      pcre2_set_match_limit(match_ctx, limit);
+    }
     return *this;
   }
 
@@ -1729,8 +1731,10 @@ struct context {
   /// 設定中は interpreter で実行される
   auto set_depth_limit(uint32_t const limit) -> context& {
     ensure_match_context();
-    pcre2_set_depth_limit(match_ctx, limit);
-    has_match_context_limits_ = true;
+    if (match_ctx) {
+      pcre2_set_depth_limit(match_ctx, limit);
+      has_match_context_limits_ = true;
+    }
     return *this;
   }
 
@@ -1740,8 +1744,10 @@ struct context {
   /// 設定中は interpreter で実行される
   auto set_heap_limit(uint32_t const limit) -> context& {
     ensure_match_context();
-    pcre2_set_heap_limit(match_ctx, limit);
-    has_match_context_limits_ = true;
+    if (match_ctx) {
+      pcre2_set_heap_limit(match_ctx, limit);
+      has_match_context_limits_ = true;
+    }
     return *this;
   }
 
@@ -1750,7 +1756,9 @@ struct context {
   /// JIT 実行時もこの制限は尊重される (PCRE2 10.43 以降)
   auto set_offset_limit(size_t const limit) -> context& {
     ensure_match_context();
-    pcre2_set_offset_limit(match_ctx, static_cast<PCRE2_SIZE>(limit));
+    if (match_ctx) {
+      pcre2_set_offset_limit(match_ctx, static_cast<PCRE2_SIZE>(limit));
+    }
     return *this;
   }
 
