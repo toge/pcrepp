@@ -813,9 +813,10 @@ namespace detail {
     if (rc == 0) {
       return std::unexpected{std::string{"Match error: ovector too small to hold all captured substrings"}};
     }
-    auto msg = std::array<PCRE2_UCHAR8, 256uz>{};
-    pcre2_get_error_message(rc, msg.data(), msg.size());
-    return std::unexpected{"Match error at code " + std::to_string(rc) + ": " + reinterpret_cast<char const*>(msg.data())};
+    auto       msg  = std::array<PCRE2_UCHAR8, 256uz>{};
+    auto const mrc  = pcre2_get_error_message(rc, msg.data(), msg.size());
+    auto const text = (mrc >= 0) ? std::string{reinterpret_cast<char const*>(msg.data())} : std::string{"Unknown error"};
+    return std::unexpected{"Match error at code " + std::to_string(rc) + ": " + text};
   }
 
   /**
@@ -1673,7 +1674,7 @@ struct context {
    * @param data マッチデータを格納するバッファ
    * @param start 検索開始位置
    * @param option 検索オプション
-   * @return std::expected<int, std::string> マッチしたグループ数、マッチしなかった場合は0、エラーの場合はエラーメッセージを返す
+   * @return std::expected<int, std::string> マッチしたグループ数、マッチしなかった場合は0、エラー（ovector 不足を含む）の場合はエラーメッセージを返す
    */
   auto find(std::string_view const target, pcre2_match_data* const data, size_t const start = 0uz, unsigned int const option = 0) const -> std::expected<int, std::string> {
     if (not code) {
@@ -1703,7 +1704,7 @@ struct context {
    * @param mr マッチ結果を格納するオブジェクト
    * @param start 検索開始位置
    * @param option 検索オプション (PCRE2_NOTEMPTYなど)
-   * @return std::expected<int, std::string> マッチしたグループ数、マッチしなかった場合は0、エラーの場合はエラーメッセージを返す
+   * @return std::expected<int, std::string> マッチしたグループ数、マッチしなかった場合は0、エラー（ovector 不足を含む）の場合はエラーメッセージを返す
    */
   auto find(std::string_view const target, match_result& mr, size_t const start = 0uz, unsigned int const option = 0) const -> std::expected<int, std::string> {
     mr.clear_match();
@@ -2979,3 +2980,5 @@ struct std::formatter<pcrepp::nttp_match_result<Pattern, UseJIT>> : std::formatt
 };
 
 #endif
+
+#undef PCREPP_NOINLINE
