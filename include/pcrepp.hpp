@@ -936,6 +936,19 @@ namespace detail {
     }
   };
 
+  using match_context_factory_fn = pcre2_match_context* (*)() noexcept;
+
+  /// @brief テスト用フック: 非 null の場合は match context 生成に使用する (通常は nullptr)
+  inline std::atomic<match_context_factory_fn> match_context_factory{nullptr};
+
+  /// @brief match context を生成する (OOM 時は nullptr)
+  inline auto create_match_context() noexcept -> pcre2_match_context* {
+    if (auto const factory = match_context_factory.load(std::memory_order_acquire)) {
+      return factory();
+    }
+    return pcre2_match_context_create(nullptr);
+  }
+
   inline auto checked_ovector_view(size_t const* const ovector, size_t const ovector_count, size_t const index, std::string_view const target) noexcept -> std::string_view {
     if (not ovector || index >= ovector_count) {
       return {};
@@ -1483,6 +1496,8 @@ struct context {
   std::shared_ptr<pcre2_code> code_owner;
   pcre2_code*                 code      = nullptr;
   pcre2_match_context*        match_ctx = nullptr;  ///< 制限設定用。nullptr は「制限なし」
+  /// @brief match context 生成に失敗したか (OOM 時は fail-closed のためラッチする)
+  bool match_context_alloc_failed_ = false;
   /// @brief match context に JIT 非対応の heap/depth 制限が設定されたか
   bool has_match_context_limits_ = false;
   /// @brief パターンに JIT 非対応の inline heap/depth 制限が設定されたか
@@ -1501,10 +1516,21 @@ struct context {
   }
 
   /// @brief match_ctx が未生成なら生成する（遅延初期化）
-  void ensure_match_context() {
-    if (not match_ctx) {
-      match_ctx = pcre2_match_context_create(nullptr);
+  ///
+  /// OOM で生成に失敗した場合は失敗をラッチし、以降は nullptr を返して
+  /// 制限がサイレントに無視される (fail-open) のを防ぐ。
+  auto ensure_match_context() noexcept -> pcre2_match_context* {
+    if (match_ctx) {
+      return match_ctx;
     }
+    if (match_context_alloc_failed_) {
+      return nullptr;
+    }
+    match_ctx = detail::create_match_context();
+    if (not match_ctx) {
+      match_context_alloc_failed_ = true;
+    }
+    return match_ctx;
   }
 
   public:
@@ -1548,12 +1574,14 @@ struct context {
       : code_owner(std::move(other.code_owner)),
         code(other.code),
         match_ctx(other.match_ctx),
+        match_context_alloc_failed_(other.match_context_alloc_failed_),
         has_match_context_limits_(other.has_match_context_limits_),
         has_pattern_limits_(other.has_pattern_limits_) {
-    other.code                      = nullptr;
-    other.match_ctx                 = nullptr;
-    other.has_match_context_limits_ = false;
-    other.has_pattern_limits_       = false;
+    other.code                        = nullptr;
+    other.match_ctx                   = nullptr;
+    other.match_context_alloc_failed_ = false;
+    other.has_match_context_limits_   = false;
+    other.has_pattern_limits_         = false;
   }
   auto operator=(context&& other) noexcept -> context& {
     if (this != &other) {
@@ -1561,15 +1589,17 @@ struct context {
       if (match_ctx) {
         pcre2_match_context_free(match_ctx);
       }
-      code_owner                      = std::move(other.code_owner);
-      code                            = other.code;
-      match_ctx                       = other.match_ctx;
-      has_match_context_limits_       = other.has_match_context_limits_;
-      has_pattern_limits_             = other.has_pattern_limits_;
-      other.code                      = nullptr;
-      other.match_ctx                 = nullptr;
-      other.has_match_context_limits_ = false;
-      other.has_pattern_limits_       = false;
+      code_owner                        = std::move(other.code_owner);
+      code                              = other.code;
+      match_ctx                         = other.match_ctx;
+      match_context_alloc_failed_       = other.match_context_alloc_failed_;
+      has_match_context_limits_         = other.has_match_context_limits_;
+      has_pattern_limits_               = other.has_pattern_limits_;
+      other.code                        = nullptr;
+      other.match_ctx                   = nullptr;
+      other.match_context_alloc_failed_ = false;
+      other.has_match_context_limits_   = false;
+      other.has_pattern_limits_         = false;
     }
     return *this;
   }
@@ -1718,9 +1748,8 @@ struct context {
   ///
   /// JIT 実行時もこの制限は尊重される (PCRE2 10.43 以降)
   auto set_match_limit(uint32_t const limit) -> context& {
-    ensure_match_context();
-    if (match_ctx) {
-      pcre2_set_match_limit(match_ctx, limit);
+    if (auto* const mc = ensure_match_context()) {
+      pcre2_set_match_limit(mc, limit);
     }
     return *this;
   }
@@ -1730,9 +1759,8 @@ struct context {
   /// 注意: depth_limit は JIT で無視される (公式ドキュメント記載) ため、
   /// 設定中は interpreter で実行される
   auto set_depth_limit(uint32_t const limit) -> context& {
-    ensure_match_context();
-    if (match_ctx) {
-      pcre2_set_depth_limit(match_ctx, limit);
+    if (auto* const mc = ensure_match_context()) {
+      pcre2_set_depth_limit(mc, limit);
       has_match_context_limits_ = true;
     }
     return *this;
@@ -1743,9 +1771,8 @@ struct context {
   /// 注意: heap_limit は JIT で無視される (公式ドキュメント記載) ため、
   /// 設定中は interpreter で実行される
   auto set_heap_limit(uint32_t const limit) -> context& {
-    ensure_match_context();
-    if (match_ctx) {
-      pcre2_set_heap_limit(match_ctx, limit);
+    if (auto* const mc = ensure_match_context()) {
+      pcre2_set_heap_limit(mc, limit);
       has_match_context_limits_ = true;
     }
     return *this;
@@ -1755,9 +1782,8 @@ struct context {
   ///
   /// JIT 実行時もこの制限は尊重される (PCRE2 10.43 以降)
   auto set_offset_limit(size_t const limit) -> context& {
-    ensure_match_context();
-    if (match_ctx) {
-      pcre2_set_offset_limit(match_ctx, static_cast<PCRE2_SIZE>(limit));
+    if (auto* const mc = ensure_match_context()) {
+      pcre2_set_offset_limit(mc, static_cast<PCRE2_SIZE>(limit));
     }
     return *this;
   }
@@ -1780,6 +1806,9 @@ struct context {
     }
     if (start > target.size()) {
       return std::unexpected{"start offset exceeds target size"};
+    }
+    if (match_context_alloc_failed_) {
+      return std::unexpected{"Match context allocation failed."};
     }
     auto const rc = pcre2_match(code, detail::to_pcre2_sptr(target), target.size(), start, effective_match_options(option), data, match_ctx);
     if (rc > 0) {
@@ -1938,6 +1967,9 @@ struct context {
   auto replace(std::string_view const target, std::string_view const replacement, unsigned int const option = PCRE2_SUBSTITUTE_GLOBAL) const -> std::expected<std::string, std::string> {
     if (not code) {
       return std::unexpected{"Not compiled."};
+    }
+    if (match_context_alloc_failed_) {
+      return std::unexpected{"Match context allocation failed."};
     }
     auto outlen                        = target.size() + (target.size() / 5uz) + replacement.size() + 256uz;
     auto buffer                        = std::string(outlen, '\0');
