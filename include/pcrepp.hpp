@@ -840,21 +840,34 @@ namespace detail {
     auto get(pcre2_code const* const code) -> pcre2_match_data* {
       auto cc = uint32_t{};
       pcre2_pattern_info(code, PCRE2_INFO_CAPTURECOUNT, &cc);
-      if (not data || cc > capture_count) {
+      return get(code, cc);
+    }
+
+    auto get(pcre2_code const* const code, uint32_t const known_capture_count) -> pcre2_match_data* {
+      if (not data || known_capture_count > capture_count) {
         if (data) {
           pcre2_match_data_free(data);
           data = nullptr;
         }
         data          = pcre2_match_data_create_from_pattern(code, nullptr);
-        capture_count = cc;
+        capture_count = known_capture_count;
       }
       return data;
     }
   };
 
-  inline auto get_tls_match_data(pcre2_code const* const code) -> pcre2_match_data* {
+  inline auto tls_match_data_cache_ref() -> tls_match_data_cache& {
     static thread_local tls_match_data_cache cache;
-    return cache.get(code);
+    return cache;
+  }
+
+  inline auto get_tls_match_data(pcre2_code const* const code) -> pcre2_match_data* {
+    return tls_match_data_cache_ref().get(code);
+  }
+
+  /// @brief キャプチャ数が既知の場合に pcre2_pattern_info を省略して TLS バッファを取得する
+  inline auto get_tls_match_data(pcre2_code const* const code, uint32_t const capture_count) -> pcre2_match_data* {
+    return tls_match_data_cache_ref().get(code, capture_count);
   }
 
   /// @brief デフォルト構築 std::string_view の nullptr を PCRE2 が拒否しないよう空文字リテラルへフォールバックする
@@ -1984,28 +1997,65 @@ struct context {
       return std::unexpected{"Match context allocation failed."};
     }
     auto outlen                        = target.size() + (target.size() / 5uz) + replacement.size() + 256uz;
-    auto buffer                        = std::string(outlen, '\0');
-    auto blen                          = outlen;
     auto constexpr overflow_retry_flag = PCRE2_SUBSTITUTE_OVERFLOW_LENGTH;
     auto const substitute_option       = effective_match_options(option | overflow_retry_flag);
-    auto const rc = pcre2_substitute(code, detail::to_pcre2_sptr(target), target.size(), 0uz, substitute_option, nullptr, match_ctx, detail::to_pcre2_sptr(replacement),
-                                     replacement.size(), reinterpret_cast<PCRE2_UCHAR8*>(buffer.data()), &blen);
+
+    auto run_substitute = [&](char* const data, size_t const capacity, size_t& out_len) -> int {
+      out_len = capacity;
+      return pcre2_substitute(code, detail::to_pcre2_sptr(target), target.size(), 0uz, substitute_option, nullptr, match_ctx, detail::to_pcre2_sptr(replacement),
+                              replacement.size(), reinterpret_cast<PCRE2_UCHAR8*>(data), &out_len);
+    };
+
+    auto buffer    = std::string{};
+    auto blen      = outlen;
+    auto fail_code = 0;
+#if defined(__cpp_lib_string_resize_and_overwrite) && __cpp_lib_string_resize_and_overwrite >= 202110L
+    // resize_and_overwrite でバッファをゼロ初期化せず pcre2_substitute に直接書かせる
+    buffer.resize_and_overwrite(outlen, [&](char* const data, size_t const capacity) -> size_t {
+      auto const rc = run_substitute(data, capacity, blen);
+      if (rc >= 0) {
+        fail_code = 0;
+        return blen;
+      }
+      fail_code = rc;
+      return 0uz;
+    });
+    if (fail_code == 0) {
+      return buffer;
+    }
+    // バッファが足りない場合は必要なサイズをもとに再試行
+    if (fail_code == PCRE2_ERROR_NOMEMORY) {
+      buffer.resize_and_overwrite(blen, [&](char* const data, size_t const capacity) -> size_t {
+        auto const rc2 = run_substitute(data, capacity, blen);
+        if (rc2 >= 0) {
+          fail_code = 0;
+          return blen;
+        }
+        fail_code = rc2;
+        return 0uz;
+      });
+      if (fail_code == 0) {
+        return buffer;
+      }
+    }
+#else
+    buffer.assign(outlen, '\0');
+    auto const rc = run_substitute(buffer.data(), outlen, blen);
     if (rc >= 0) {
       buffer.resize(blen);
       return buffer;
     }
-    // バッファが足りない場合は必要なサイズをもとに再試行
-    auto fail_code = rc;
-    if (rc == PCRE2_ERROR_NOMEMORY) {
+    fail_code = rc;
+    if (fail_code == PCRE2_ERROR_NOMEMORY) {
       buffer.resize(blen);
-      auto const rc2 = pcre2_substitute(code, detail::to_pcre2_sptr(target), target.size(), 0uz, substitute_option, nullptr, match_ctx,
-                                        detail::to_pcre2_sptr(replacement), replacement.size(), reinterpret_cast<PCRE2_UCHAR8*>(buffer.data()), &blen);
+      auto const rc2 = run_substitute(buffer.data(), blen, blen);
       if (rc2 >= 0) {
         buffer.resize(blen);
         return buffer;
       }
       fail_code = rc2;
     }
+#endif
     auto err_msg = std::array<PCRE2_UCHAR8, 256uz>{};
     pcre2_get_error_message(fail_code, err_msg.data(), err_msg.size());
     return std::unexpected{"Substitute error (code " + std::to_string(fail_code) + "): " + reinterpret_cast<char const*>(err_msg.data())};
@@ -2528,26 +2578,35 @@ auto get(nttp_match_result<Pattern, UseJIT> const& result) noexcept {
  */
 template <fixed_string Pattern, bool UseJIT = true>
 auto find(std::string_view const target, size_t const start = 0uz, unsigned int const option = 0) -> std::expected<nttp_find_result_t<Pattern, UseJIT>, std::string> {
-  // コンパイルエラーを例外ではなく unexpected として返す
-  auto ctx_res = detail::try_get_nttp_context<Pattern, UseJIT>();
-  if (not ctx_res) {
-    return std::unexpected{ctx_res.error()};
+  // コンパイルとキャプチャ数検証は初回のみ行い、以降の呼び出しでは再チェックしない
+  static auto const validated_ctx = []() -> std::expected<context<UseJIT> const*, std::string> {
+    // コンパイルエラーを例外ではなく unexpected として返す
+    auto ctx_res = detail::try_get_nttp_context<Pattern, UseJIT>();
+    if (not ctx_res) {
+      return std::unexpected{ctx_res.error()};
+    }
+    auto const* const ctx_ptr               = *ctx_res;
+    auto const        runtime_capture_count = static_cast<size_t>(ctx_ptr->capture_count());
+    if (runtime_capture_count != nttp_group_count_v<Pattern> - 1uz) {
+      return std::unexpected{"NTTP find: compile-time capture count " + std::to_string(nttp_group_count_v<Pattern> - 1uz) + " differs from runtime capture count " +
+                             std::to_string(runtime_capture_count)};
+    }
+    return ctx_ptr;
+  }();
+  if (not validated_ctx) {
+    return std::unexpected{validated_ctx.error()};
   }
-  auto const* ctx_ptr               = *ctx_res;
-  auto const  runtime_capture_count = static_cast<size_t>(ctx_ptr->capture_count());
-  if (runtime_capture_count != nttp_group_count_v<Pattern> - 1uz) {
-    return std::unexpected{"NTTP find: compile-time capture count " + std::to_string(nttp_group_count_v<Pattern> - 1uz) + " differs from runtime capture count " +
-                           std::to_string(runtime_capture_count)};
-  }
-  auto*      md  = detail::get_tls_match_data(ctx_ptr->get_code());
-  auto const res = ctx_ptr->find(target, md, start, option);
+  auto const* const  ctx_ptr             = *validated_ctx;
+  auto constexpr     capture_count       = static_cast<uint32_t>(nttp_group_count_v<Pattern> - 1uz);
+  auto* const        md                  = detail::get_tls_match_data(ctx_ptr->get_code(), capture_count);
+  auto const         res                 = ctx_ptr->find(target, md, start, option);
   if (not res) {
     return std::unexpected{res.error()};
   }
   if (*res <= 0) {
     return nttp_find_result_t<Pattern, UseJIT>{};
   }
-  return detail::make_nttp_result_raw<Pattern, UseJIT>(md, target, runtime_capture_count);
+  return detail::make_nttp_result_raw<Pattern, UseJIT>(md, target, static_cast<size_t>(capture_count));
 }
 
 /**
