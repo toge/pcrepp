@@ -7,8 +7,13 @@ if [ $# -ne 0 ] && [ "$1" = "static" ]; then
     BUILD_DIR=build_static
 fi
 
-case "$(uname -m)" in
-    aarch64|arm64)
+case "$(uname -s):$(uname -m)" in
+    Darwin:arm64)
+        # Apple Clang では -mcpu=native が使えない場合がある
+        export CXXFLAG="-O3"
+        export CFLAG="-O3"
+        ;;
+    *:aarch64|*:arm64)
         export CXXFLAG="-O3 -mcpu=native"
         export CFLAG="-O3 -mcpu=native"
         ;;
