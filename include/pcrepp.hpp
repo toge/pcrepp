@@ -1465,7 +1465,8 @@ struct match_range : std::ranges::view_interface<match_range<UseJIT, JITFlags>> 
   auto     error() const noexcept -> std::string_view { return error_state ? error_state->get() : std::string_view{}; }
   explicit operator bool() const noexcept { return error().empty(); }
 
-  auto           front() const -> match_result { return *begin(); }
+  auto front() const -> match_result { return *begin(); }
+  // first は forward_range の複数回反復・const 並行反復の契約を維持するため値コピーで返す
   constexpr auto begin() const noexcept { return first; }
   constexpr auto end() const noexcept { return last; }
 };
@@ -1510,7 +1511,7 @@ struct context {
   /// @brief find 呼び出しと一致終了位置取得を差し替え可能な完全一致判定の共通処理
   template <typename FindFn, typename EndPosFn>
   auto dispatch_match(std::string_view const target, unsigned int const option, FindFn&& find_fn, EndPosFn&& end_pos_fn) const -> std::expected<bool, std::string> {
-    auto constexpr PARTIAL_OPTION_MASK = PCRE2_PARTIAL_HARD | PCRE2_PARTIAL_SOFT;
+    auto constexpr partial_option_mask = PCRE2_PARTIAL_HARD | PCRE2_PARTIAL_SOFT;
     if ((option & PCRE2_PARTIAL_HARD) != 0) {
       // PARTIAL_HARD では完全一致先行のバックトラックを行わず、partial 付きで最初から検索する
       auto const hard_option = (option | PCRE2_ANCHORED) & ~PCRE2_ENDANCHORED;
@@ -1526,7 +1527,7 @@ struct context {
       }
       // 短い完全一致のみ返った場合は、全体を消費する順序付き代替を探すために
       // partial を外して ENDANCHORED で再検索する (HARD と ENDANCHORED は併用不可)
-      auto const full_option = (option & ~PARTIAL_OPTION_MASK) | PCRE2_ANCHORED | PCRE2_ENDANCHORED;
+      auto const full_option = (option & ~partial_option_mask) | PCRE2_ANCHORED | PCRE2_ENDANCHORED;
       auto const full_result = find_fn(full_option);
       if (not full_result) {
         return std::unexpected{full_result.error()};
@@ -1534,7 +1535,7 @@ struct context {
       return *full_result > 0 && end_pos_fn() == target.size();
     }
 
-    auto const exact_option = (option & ~PARTIAL_OPTION_MASK) | PCRE2_ANCHORED | PCRE2_ENDANCHORED;
+    auto const exact_option = (option & ~partial_option_mask) | PCRE2_ANCHORED | PCRE2_ENDANCHORED;
     auto const exact_result = find_fn(exact_option);
     if (not exact_result) {
       return std::unexpected{exact_result.error()};
@@ -1542,7 +1543,7 @@ struct context {
     if (*exact_result > 0) {
       return end_pos_fn() == target.size();
     }
-    if ((option & PARTIAL_OPTION_MASK) == 0) {
+    if ((option & partial_option_mask) == 0) {
       return false;
     }
 
