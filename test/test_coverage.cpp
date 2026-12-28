@@ -71,17 +71,17 @@ TEST_CASE("detail::next_match interprets pcre2_next_match return codes", "[detai
   CHECK(null_md.error() == "Match data is null.");
 }
 
-TEST_CASE("match_range copy re-binds error_ref to own m_error", "[match_range][copy]") {
-  auto const ctx = pcrepp::context<>::create(R"(\d+)").value();
-  auto range1 = ctx.find_all("1 2 3");
-  auto range2 = range1;  // コピー
-  auto range3 = std::move(range1);  // ムーブ
+TEST_CASE("match_range copy and move share error state", "[match_range][copy]") {
+  auto const ctx    = pcrepp::context<>::create(R"(\d+)").value();
+  auto       range1 = ctx.find_all("1 2 3");
+  auto       range2 = range1;                 // コピー
+  auto       range3 = std::move(range1);      // ムーブ
 
-  // コピー/ムーブ後も error_ref が自オブジェクトの m_error を指している
-  CHECK(range2.first.error_ref == &range2.m_error);
-  CHECK(range2.last.error_ref == &range2.m_error);
-  CHECK(range3.first.error_ref == &range3.m_error);
-  CHECK(range3.last.error_ref == &range3.m_error);
+  CHECK(range2.first.error_state == range2.error_state);
+  CHECK(range2.last.error_state == nullptr);
+  CHECK(range3.first.error_state == range3.error_state);
+  CHECK(range3.last.error_state == nullptr);
+  CHECK(range2.error_state == range3.error_state);
 }
 
 // ========================================
