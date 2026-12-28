@@ -2,8 +2,9 @@
 
 BUILD_DIR="${1:-build_mingw64}"
 
-export CXXFLAG="-O3"
-export CFLAG="-O3"
+# Windows ホストから実行した場合もホスト依存にならないよう、x86-64 baseline を明示する
+export CXXFLAG="-O3 -march=x86-64"
+export CFLAG="-O3 -march=x86-64"
 
 export VCPKG_ROOT=$(readlink -f ~/vm/vcpkg)
 export VCPKG_OVERLAY_PORTS="${VCPKG_ROOT}/ports"

@@ -38,8 +38,8 @@ else
     export VCPKG_ROOT=$(readlink -f ~/vm/vcpkg)
     # export VCPKG_ROOT=$(readlink -f ~/src/github-vcpkg)
     export VCPKG_OVERLAY_PORTS="${VCPKG_ROOT}/ports"
-    export VCPKG_TARGET_TRIPLET=x64-linux-static
-    # export VCPKG_TARGET_TRIPLET=arm64-osx-static
+    # 例: arm64-osx-static など、環境に合わせて VCPKG_TARGET_TRIPLET で上書き可能
+    export VCPKG_TARGET_TRIPLET="${VCPKG_TARGET_TRIPLET:-x64-linux-static}"
     cmake -B ${BUILD_DIR} -DCMAKE_TOOLCHAIN_FILE=${VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake -DVCPKG_MANIFEST_FEATURES=tests -DCMAKE_BUILD_TYPE=Release "-DCMAKE_CXX_FLAGS=${CXXFLAG}" "-DCMAKE_C_FLAGS=${CFLAG}" -S .
 fi
 
