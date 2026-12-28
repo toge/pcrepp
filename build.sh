@@ -38,9 +38,16 @@ else
     export VCPKG_ROOT=$(readlink -f ~/vm/vcpkg)
     # export VCPKG_ROOT=$(readlink -f ~/src/github-vcpkg)
     export VCPKG_OVERLAY_PORTS="${VCPKG_ROOT}/ports"
-    # 例: arm64-osx-static など、環境に合わせて VCPKG_TARGET_TRIPLET で上書き可能
-    export VCPKG_TARGET_TRIPLET="${VCPKG_TARGET_TRIPLET:-x64-linux-static}"
-    cmake -B ${BUILD_DIR} -DCMAKE_TOOLCHAIN_FILE=${VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake -DVCPKG_MANIFEST_FEATURES=tests -DCMAKE_BUILD_TYPE=Release "-DCMAKE_CXX_FLAGS=${CXXFLAG}" "-DCMAKE_C_FLAGS=${CFLAG}" -S .
+    # triplet は環境変数 VCPKG_TARGET_TRIPLET で上書き可能。未指定時は Linux x86_64 のみ
+    # x64-linux-static を既定値とし、それ以外のプラットフォームでは vcpkg の自動推測に任せる。
+    if [ -z "${VCPKG_TARGET_TRIPLET:-}" ] && [ "$(uname -s):$(uname -m)" = "Linux:x86_64" ]; then
+        VCPKG_TARGET_TRIPLET=x64-linux-static
+    fi
+    set --
+    if [ -n "${VCPKG_TARGET_TRIPLET:-}" ]; then
+        set -- "-DVCPKG_TARGET_TRIPLET=${VCPKG_TARGET_TRIPLET}"
+    fi
+    cmake -B ${BUILD_DIR} -DCMAKE_TOOLCHAIN_FILE=${VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake -DVCPKG_MANIFEST_FEATURES=tests -DCMAKE_BUILD_TYPE=Release "$@" "-DCMAKE_CXX_FLAGS=${CXXFLAG}" "-DCMAKE_C_FLAGS=${CFLAG}" -S .
 fi
 
 RET=$?

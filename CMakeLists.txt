@@ -41,13 +41,13 @@ macro(pcrepp_configure_default_native_flags language)
             add_compile_options($<$<COMPILE_LANGUAGE:${language}>:-O3>)
         endif()
 
-        # クロスコンパイルではホスト CPU 向けの -march=native を自動付与しない
+        # クロスコンパイルではホスト CPU 向けの -march=native / -mcpu=native を自動付与しない
         # (build_mingw.sh 等のクロスビルドがホスト依存バイナリになるのを防ぐ)。
         # Apple プラットフォーム (Apple Silicon の Homebrew Clang/GCC を含む) でも自動付与しない。
         if(NOT CMAKE_CROSSCOMPILING AND NOT APPLE AND NOT ${_flags_var} MATCHES "${PCREPP_CPU_TUNING_FLAG_REGEX}")
             if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
                 add_compile_options($<$<COMPILE_LANGUAGE:${language}>:-mcpu=native>)
-            else()
+            elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|i[3-6]86|x86)$")
                 add_compile_options($<$<COMPILE_LANGUAGE:${language}>:-march=native>)
             endif()
         endif()
