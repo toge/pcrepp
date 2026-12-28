@@ -162,8 +162,8 @@ TEST_CASE("match_result named get works with non-null-terminated string_view", "
   CHECK(name == "value");  // view の範囲が変わっていないこと
 }
 
-TEST_CASE("match_result named get works with long names (heap buffer path)", "[match_result][nul_safety]") {
-  // 256 バイト超の名前でヒープ経路もカバー
+TEST_CASE("match_result named get rejects overlong names without heap allocation", "[match_result][nul_safety]") {
+  // 256 バイト超の名前は PCRE2 の名前長上限外として即エラー (ヒープ確保しない)
   pcrepp::context      ctx{"(?<longname>[^:]+)"};
   pcrepp::match_result mr{ctx};
 
@@ -172,22 +172,16 @@ TEST_CASE("match_result named get works with long names (heap buffer path)", "[m
   REQUIRE(rc);
   REQUIRE(*rc > 0);
 
-  // 256 文字超の名前の string_view
   std::string buf(300, 'a');
-  // 後半に 'longname' を埋め込み、最初の文字から 300 バイト全部を view とする
-  // → lookup_named_capture は size > 255 でヒープ経路を使う
   for (size_t i = 0; i < std::string_view{"longname"}.size(); ++i) {
     buf[100uz + i] = std::string_view{"longname"}[i];
   }
-  // "longname" 自体は 8 文字なので、ヒープ経路に入るには 256 バイト超全体の view が必要
-  // → ここでは name を buf 全体 (300 バイト) にして、ヒープ経路を踏ませる
   std::string_view name_long{buf.data() + 100uz, 8uz};  // 8 バイトは短い → SBO
   CHECK(mr.get<std::string>(name_long) == "x");
 
-  // 本当にヒープ経路: 256 バイト以上の view
-  std::string_view name_heap{buf.data(), 300uz};
-  // 最初の 8 バイトが "aaaaaaaa" なので、その名前ではヒットしない → 空が返る
-  CHECK(mr.get<std::string>(name_heap).empty());
+  // 256 バイト以上の view は名前長上限外なのでヒットしない
+  std::string_view const name_too_long{buf.data(), 300uz};
+  CHECK(mr.get<std::string>(name_too_long).empty());
 }
 
 TEST_CASE("match_result try_get distinguishes success and failure", "[match_result][try_get]") {
