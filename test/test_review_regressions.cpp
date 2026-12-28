@@ -696,7 +696,7 @@ TEST_CASE("review: match_range publishes initial matching errors", "[iteration][
   }
 }
 
-TEST_CASE("review: match_range copy and move rebind matching errors", "[iteration][error]") {
+TEST_CASE("review: match_range copy and move preserve shared error state", "[iteration][error]") {
   auto const ctx = pcrepp::context<>::create(R"(.)").value();
 
   auto invalid_source = ctx.find_all("a", 0u, 2uz);
@@ -704,32 +704,30 @@ TEST_CASE("review: match_range copy and move rebind matching errors", "[iteratio
   auto const initial_error = std::string{invalid_source.error()};
 
   auto copied = invalid_source;
-  CHECK(copied.first.error_ref == &copied.m_error);
-  CHECK(copied.last.error_ref == &copied.m_error);
+  CHECK(copied.error_state == invalid_source.error_state);
+  CHECK(copied.first.error_state == copied.error_state);
+  CHECK(copied.last.error_state == copied.error_state);
   CHECK(copied.error() == initial_error);
 
   auto copy_assigned = decltype(invalid_source){};
   copy_assigned      = invalid_source;
-  CHECK(copy_assigned.first.error_ref == &copy_assigned.m_error);
-  CHECK(copy_assigned.last.error_ref == &copy_assigned.m_error);
+  CHECK(copy_assigned.error_state == invalid_source.error_state);
+  CHECK(copy_assigned.first.error_state == copy_assigned.error_state);
+  CHECK(copy_assigned.last.error_state == copy_assigned.error_state);
   CHECK(copy_assigned.error() == initial_error);
 
   auto move_source = ctx.find_all("a", 0u, 2uz);
   auto moved       = std::move(move_source);
-  CHECK(moved.first.error_ref == &moved.m_error);
-  CHECK(moved.last.error_ref == &moved.m_error);
+  CHECK(moved.first.error_state == moved.error_state);
+  CHECK(moved.last.error_state == moved.error_state);
   CHECK(moved.error() == initial_error);
-  CHECK(move_source.first.error_ref == &move_source.m_error);
-  CHECK(move_source.last.error_ref == &move_source.m_error);
 
   auto move_assign_source = ctx.find_all("a", 0u, 2uz);
   auto move_assigned      = decltype(move_assign_source){};
   move_assigned           = std::move(move_assign_source);
-  CHECK(move_assigned.first.error_ref == &move_assigned.m_error);
-  CHECK(move_assigned.last.error_ref == &move_assigned.m_error);
+  CHECK(move_assigned.first.error_state == move_assigned.error_state);
+  CHECK(move_assigned.last.error_state == move_assigned.error_state);
   CHECK(move_assigned.error() == initial_error);
-  CHECK(move_assign_source.first.error_ref == &move_assign_source.m_error);
-  CHECK(move_assign_source.last.error_ref == &move_assign_source.m_error);
 }
 
 TEST_CASE("review: copied and moved ranges receive later iteration errors", "[iteration][error]") {
@@ -756,8 +754,8 @@ TEST_CASE("review: copied and moved ranges receive later iteration errors", "[it
   self_moved       = std::move(*self_alias);
 
   auto const verify_later_error = [](auto& range) {
-    CHECK(range.first.error_ref == &range.m_error);
-    CHECK(range.last.error_ref == &range.m_error);
+    CHECK(range.first.error_state == range.error_state);
+    CHECK(range.last.error_state == range.error_state);
     auto it = range.begin();
     REQUIRE(it != range.end());
     CHECK((*it)[0] == "a");

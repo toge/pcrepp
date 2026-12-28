@@ -8,6 +8,7 @@
 #include <iterator>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <ranges>
 #include <string>
@@ -819,6 +820,29 @@ namespace detail {
     return pcre2_substring_number_from_name(code, reinterpret_cast<PCRE2_SPTR8>(owned.c_str()));
   }
 
+  /**
+   * @brief match_range / iterator が共有するエラー状態
+   *
+   * エラーは最初の 1 回だけ記録する。const match_range を複数スレッドで反復しても
+   * メッセージが書き換わり続けないため、ロック解除後に返した string_view も有効。
+   */
+  struct match_error_state {
+    mutable std::mutex mutex;
+    std::string        message;
+
+    auto set(std::string_view const msg) -> void {
+      std::lock_guard<std::mutex> const lock{mutex};
+      if (message.empty()) {
+        message = msg;
+      }
+    }
+
+    auto get() const noexcept -> std::string_view {
+      std::lock_guard<std::mutex> const lock{mutex};
+      return message;
+    }
+  };
+
   inline auto checked_ovector_view(size_t const* const ovector, size_t const ovector_count, size_t const index, std::string_view const target) noexcept -> std::string_view {
     if (not ovector || index >= ovector_count) {
       return {};
@@ -1257,7 +1281,8 @@ inline auto match_result::to_tuple() const noexcept -> detail::string_view_tuple
  * @brief すべてのマッチ箇所を列挙するための前方イテレータ
  * @tparam UseJIT JIT コンパイルを使用するか
  * @tparam JITFlags コンテキストの JIT コンパイルフラグ
- * @note 構築時または `operator++()` でマッチエラーが発生した場合、`error_ref` にエラーを記録して終端状態になる。
+ * @note 構築時または `operator++()` でマッチエラーが発生した場合、`error_state` にエラーを記録して終端状態になる。
+ *       記録したエラーは `error()` で取得できる。
  */
 template <bool UseJIT, unsigned JITFlags>
 struct iterator {
@@ -1268,20 +1293,23 @@ struct iterator {
   using pointer           = match_result const*;
   using reference         = match_result const&;
 
-  context<UseJIT, JITFlags> const* ctx    = nullptr;
-  std::string_view                 target = {};
-  size_t                           pos    = 0uz;
-  unsigned int                     option = 0;
-  bool                             is_end = true;
-  match_result                     result;
-  std::string*                     error_ref    = nullptr;
-  bool                             has_next     = false;  ///< 直前の成功マッチから継続試行が必要か
-  size_t                           next_offset  = 0uz;    ///< pcre2_next_match() が返した次回開始位置
-  unsigned int                     next_options = 0;      ///< pcre2_next_match() が返した追加オプション
-  size_t                           match_number = 0uz;    ///< 同一開始位置のゼロ幅遷移も区別する連番
+  context<UseJIT, JITFlags> const*           ctx         = nullptr;
+  std::string_view                           target      = {};
+  size_t                                     pos         = 0uz;
+  unsigned int                               option      = 0;
+  bool                                       is_end      = true;
+  match_result                               result;
+  std::shared_ptr<detail::match_error_state> error_state = nullptr;
+  bool                                       has_next     = false;  ///< 直前の成功マッチから継続試行が必要か
+  size_t                                     next_offset  = 0uz;    ///< pcre2_next_match() が返した次回開始位置
+  unsigned int                               next_options = 0;      ///< pcre2_next_match() が返した追加オプション
+  size_t                                     match_number = 0uz;    ///< 同一開始位置のゼロ幅遷移も区別する連番
 
   iterator() = default;
-  iterator(context<UseJIT, JITFlags> const* const c, std::string_view const t, size_t const p, unsigned int const o, bool const end, std::string* const err = nullptr);
+  iterator(context<UseJIT, JITFlags> const* const c, std::string_view const t, size_t const p, unsigned int const o, bool const end,
+           std::shared_ptr<detail::match_error_state> err = nullptr);
+
+  auto error() const noexcept -> std::string_view { return error_state ? error_state->get() : std::string_view{}; }
 
   auto operator++() -> iterator&;
   auto operator++(int) -> iterator {
@@ -1309,51 +1337,34 @@ struct iterator {
  */
 template <bool UseJIT, unsigned JITFlags = PCRE2_JIT_COMPLETE>
 struct match_range : std::ranges::view_interface<match_range<UseJIT, JITFlags>> {
-  std::string                m_error;
-  iterator<UseJIT, JITFlags> first;
-  iterator<UseJIT, JITFlags> last;
+  std::shared_ptr<detail::match_error_state> error_state;
+  iterator<UseJIT, JITFlags>                 first;
+  iterator<UseJIT, JITFlags>                 last;
 
   match_range() = default;
-  match_range(iterator<UseJIT, JITFlags> f, iterator<UseJIT, JITFlags> l) noexcept : first(std::move(f)), last(std::move(l)) {
-    first.error_ref = &m_error;
-    last.error_ref  = &m_error;
+  match_range(iterator<UseJIT, JITFlags> f, iterator<UseJIT, JITFlags> l)
+      : error_state(f.error_state ? std::move(f.error_state) : std::make_shared<detail::match_error_state>()), first(std::move(f)), last(std::move(l)) {
+    first.error_state = error_state;
+    last.error_state  = error_state;
   }
   match_range(context<UseJIT, JITFlags> const& c, std::string_view const target, unsigned int const option, size_t const start)
-      : first(&c, target, start, option, false, &m_error), last(&c, target, start, option, true, &m_error) {}
-
-  // コピー/ムーブ時は error_ref が this->m_error を指すように付け直す
-  // （デフォルトコピーだとコピー元の破棄済み m_error を指してしまう）
-  match_range(match_range const& other) : m_error(other.m_error), first(other.first), last(other.last) {
-    first.error_ref = &m_error;
-    last.error_ref  = &m_error;
-  }
-  match_range(match_range&& other) noexcept : m_error(std::move(other.m_error)), first(std::move(other.first)), last(std::move(other.last)) {
-    first.error_ref = &m_error;
-    last.error_ref  = &m_error;
-  }
-  auto operator=(match_range const& other) -> match_range& {
-    if (this != &other) {
-      m_error         = other.m_error;
-      first           = other.first;
-      last            = other.last;
-      first.error_ref = &m_error;
-      last.error_ref  = &m_error;
-    }
-    return *this;
-  }
+      : error_state(std::make_shared<detail::match_error_state>()),
+        first(&c, target, start, option, false, error_state),
+        last(&c, target, start, option, true, error_state) {}
+  match_range(match_range const& other)                    = default;
+  match_range(match_range&& other) noexcept                = default;
+  auto operator=(match_range const& other) -> match_range& = default;
   auto operator=(match_range&& other) noexcept -> match_range& {
     if (this != &other) {
-      m_error         = std::move(other.m_error);
-      first           = std::move(other.first);
-      last            = std::move(other.last);
-      first.error_ref = &m_error;
-      last.error_ref  = &m_error;
+      error_state = std::move(other.error_state);
+      first       = std::move(other.first);
+      last        = std::move(other.last);
     }
     return *this;
   }
 
-  auto     error() const noexcept -> std::string_view { return m_error; }
-  explicit operator bool() const noexcept { return m_error.empty(); }
+  auto     error() const noexcept -> std::string_view { return error_state ? error_state->get() : std::string_view{}; }
+  explicit operator bool() const noexcept { return error().empty(); }
 
   auto           front() const -> match_result { return *begin(); }
   constexpr auto begin() const noexcept { return first; }
@@ -2837,21 +2848,22 @@ inline match_result::match_result(context<UseJIT, JITFlags> const& ctx, size_t c
 }
 
 template <bool UseJIT, unsigned JITFlags>
-inline iterator<UseJIT, JITFlags>::iterator(context<UseJIT, JITFlags> const* const c, std::string_view const t, size_t const p, unsigned int const o, bool const end, std::string* const err)
-    : ctx(c), target(t), pos(p), option(o), is_end(end), error_ref(err) {
+inline iterator<UseJIT, JITFlags>::iterator(context<UseJIT, JITFlags> const* const c, std::string_view const t, size_t const p, unsigned int const o, bool const end,
+                                            std::shared_ptr<detail::match_error_state> err)
+    : ctx(c), target(t), pos(p), option(o), is_end(end), error_state(std::move(err)) {
   if (!is_end && ctx) {
     result = match_result(*ctx);
     if (auto const rc = ctx->find(target, result, pos, option); not rc || *rc <= 0) {
-      if (not rc && error_ref) {
-        *error_ref = rc.error();
+      if (not rc && error_state) {
+        error_state->set(rc.error());
       }
       is_end = true;
     } else {
       auto next_pos    = PCRE2_SIZE{};
       auto next_option = uint32_t{};
       if (auto const next_state = detail::next_match(result.get_data(), next_pos, next_option); not next_state) {
-        if (error_ref) {
-          *error_ref = next_state.error();
+        if (error_state) {
+          error_state->set(next_state.error());
         }
         result.clear_match();
         has_next     = false;
@@ -2877,16 +2889,16 @@ inline auto iterator<UseJIT, JITFlags>::operator++() -> iterator& {
     pos                      = next_offset;
     auto const match_options = option | next_options;
     if (auto const rc = ctx->find(target, result, pos, match_options); not rc || *rc <= 0) {
-      if (not rc && error_ref) {
-        *error_ref = rc.error();
+      if (not rc && error_state) {
+        error_state->set(rc.error());
       }
       is_end = true;
     } else {
       auto transition_offset  = PCRE2_SIZE{};
       auto transition_options = uint32_t{};
       if (auto const next_state = detail::next_match(result.get_data(), transition_offset, transition_options); not next_state) {
-        if (error_ref) {
-          *error_ref = next_state.error();
+        if (error_state) {
+          error_state->set(next_state.error());
         }
         result.clear_match();
         has_next     = false;
