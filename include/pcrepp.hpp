@@ -821,9 +821,13 @@ namespace detail {
 
   /// @brief マッチオフセットが対象文字列の範囲内で単調に並んでいるかを検証する
   ///
-  /// lookaround 内の \K などにより PCRE2 が start > end や start < append_pos を返す場合がある
-  inline auto valid_match_offsets(size_t const append_pos, size_t const start, size_t const end, size_t const target_size) noexcept -> bool {
-    return start != PCRE2_UNSET && end != PCRE2_UNSET && append_pos <= start && start <= end && end <= target_size;
+  /// lookaround 内の `\K` などにより PCRE2 が start > end や start < min_pos を返す場合がある
+  /// @param min_pos すでに出力済みの位置（split では last）
+  /// @param start マッチ開始オフセット
+  /// @param end マッチ終了オフセット
+  /// @param target_size 対象文字列の長さ
+  inline constexpr auto valid_match_offsets(size_t const min_pos, size_t const start, size_t const end, size_t const target_size) noexcept -> bool {
+    return start != PCRE2_UNSET && end != PCRE2_UNSET && min_pos <= start && start <= end && end <= target_size;
   }
 
   inline auto checked_ovector_view(size_t const* const ovector, size_t const ovector_count, size_t const index, std::string_view const target) noexcept -> std::string_view {
@@ -1861,16 +1865,16 @@ struct context {
       if (*rc <= 0) {
         break;
       }
+      auto const start = mr.start_pos();
+      auto const end   = mr.end_pos();
+      if (not detail::valid_match_offsets(append_pos, start, end, target.size())) {
+        return std::unexpected{"Replace error: invalid match offsets (e.g. \\K inside lookaround)"};
+      }
       auto       next_pos     = PCRE2_SIZE{};
       auto       next_options = uint32_t{};
       auto const next_state   = detail::next_match(mr.get_data(), next_pos, next_options);
       if (not next_state) {
         return std::unexpected{next_state.error()};
-      }
-      auto const start = mr.start_pos();
-      auto const end   = mr.end_pos();
-      if (not detail::valid_match_offsets(append_pos, start, end, target.size())) {
-        return std::unexpected{"Replace error: invalid match offsets (e.g. \\K inside lookaround)"};
       }
       result.append(target.substr(append_pos, start - append_pos));
       result.append(callback(mr));
@@ -2513,7 +2517,7 @@ auto replace(std::string_view const target, unsigned int const option = PCRE2_SU
       }
       auto const start = ov[0];
       auto const end   = ov[1];
-      if (start == PCRE2_UNSET || end == PCRE2_UNSET || append_pos > start || start > end || end > target.size()) {
+      if (not detail::valid_match_offsets(append_pos, start, end, target.size())) {
         return std::unexpected{"NTTP replace: malformed live whole-match offsets"};
       }
       out.append(target.substr(append_pos, start - append_pos));
