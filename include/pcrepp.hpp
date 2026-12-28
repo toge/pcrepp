@@ -1482,7 +1482,8 @@ struct match_range : std::ranges::view_interface<match_range<UseJIT, JITFlags>> 
   auto     error() const noexcept -> std::string_view { return error_state ? error_state->get() : std::string_view{}; }
   explicit operator bool() const noexcept { return error().empty(); }
 
-  auto           front() const -> match_result { return *begin(); }
+  auto front() const -> match_result { return *begin(); }
+  // first は forward_range の複数回反復・const 並行反復の契約を維持するため値コピーで返す
   constexpr auto begin() const noexcept { return first; }
   constexpr auto end() const noexcept { return last; }
 };
@@ -1535,6 +1536,54 @@ struct context {
       match_context_alloc_failed_ = true;
     }
     return match_ctx;
+  }
+
+  /// @brief find 呼び出しと一致終了位置取得を差し替え可能な完全一致判定の共通処理
+  template <typename FindFn, typename EndPosFn>
+  auto dispatch_match(std::string_view const target, unsigned int const option, FindFn&& find_fn, EndPosFn&& end_pos_fn) const -> std::expected<bool, std::string> {
+    auto constexpr partial_option_mask = PCRE2_PARTIAL_HARD | PCRE2_PARTIAL_SOFT;
+    if ((option & PCRE2_PARTIAL_HARD) != 0) {
+      // PARTIAL_HARD では完全一致先行のバックトラックを行わず、partial 付きで最初から検索する
+      auto const hard_option = (option | PCRE2_ANCHORED) & ~PCRE2_ENDANCHORED;
+      auto const hard_result = find_fn(hard_option);
+      if (not hard_result) {
+        return std::unexpected{hard_result.error()};
+      }
+      if (*hard_result > 0 && end_pos_fn() == target.size()) {
+        return true;
+      }
+      if (*hard_result <= 0) {
+        return false;
+      }
+      // 短い完全一致のみ返った場合は、全体を消費する順序付き代替を探すために
+      // partial を外して ENDANCHORED で再検索する (HARD と ENDANCHORED は併用不可)
+      auto const full_option = (option & ~partial_option_mask) | PCRE2_ANCHORED | PCRE2_ENDANCHORED;
+      auto const full_result = find_fn(full_option);
+      if (not full_result) {
+        return std::unexpected{full_result.error()};
+      }
+      return *full_result > 0 && end_pos_fn() == target.size();
+    }
+
+    auto const exact_option = (option & ~partial_option_mask) | PCRE2_ANCHORED | PCRE2_ENDANCHORED;
+    auto const exact_result = find_fn(exact_option);
+    if (not exact_result) {
+      return std::unexpected{exact_result.error()};
+    }
+    if (*exact_result > 0) {
+      return end_pos_fn() == target.size();
+    }
+    if ((option & partial_option_mask) == 0) {
+      return false;
+    }
+
+    // PARTIAL_SOFT: 完全一致がなければ partial 検索で PCRE2 本来の結果を返す
+    auto const partial_option = (option | PCRE2_ANCHORED) & ~PCRE2_ENDANCHORED;
+    auto const partial_result = find_fn(partial_option);
+    if (not partial_result) {
+      return std::unexpected{partial_result.error()};
+    }
+    return *partial_result > 0 && end_pos_fn() == target.size();
   }
 
   public:
@@ -1912,50 +1961,9 @@ struct context {
     if (not mr.holder || not mr.holder->data) {
       mr = match_result{*this};
     }
-
-    auto constexpr PARTIAL_OPTION_MASK = PCRE2_PARTIAL_HARD | PCRE2_PARTIAL_SOFT;
-    if ((option & PCRE2_PARTIAL_HARD) != 0) {
-      // PARTIAL_HARD では完全一致先行のバックトラックを行わず、partial 付きで最初から検索する
-      auto const hard_option = (option | PCRE2_ANCHORED) & ~PCRE2_ENDANCHORED;
-      auto const hard_result = find(target, mr, 0uz, hard_option);
-      if (not hard_result) {
-        return std::unexpected{hard_result.error()};
-      }
-      if (*hard_result > 0 && mr.end_pos() == target.size()) {
-        return true;
-      }
-      if (*hard_result <= 0) {
-        return false;
-      }
-      // 短い完全一致のみ返った場合は、全体を消費する順序付き代替を探すために
-      // partial を外して ENDANCHORED で再検索する (HARD と ENDANCHORED は併用不可)
-      auto const full_option = (option & ~PARTIAL_OPTION_MASK) | PCRE2_ANCHORED | PCRE2_ENDANCHORED;
-      auto const full_result = find(target, mr, 0uz, full_option);
-      if (not full_result) {
-        return std::unexpected{full_result.error()};
-      }
-      return *full_result > 0 && mr.end_pos() == target.size();
-    }
-
-    auto const exact_option = (option & ~PARTIAL_OPTION_MASK) | PCRE2_ANCHORED | PCRE2_ENDANCHORED;
-    auto const exact_result = find(target, mr, 0uz, exact_option);
-    if (not exact_result) {
-      return std::unexpected{exact_result.error()};
-    }
-    if (*exact_result > 0) {
-      return mr.end_pos() == target.size();
-    }
-    if ((option & PARTIAL_OPTION_MASK) == 0) {
-      return false;
-    }
-
-    // PARTIAL_SOFT: 完全一致がなければ partial 検索で PCRE2 本来の結果を返す
-    auto const partial_option = (option | PCRE2_ANCHORED) & ~PCRE2_ENDANCHORED;
-    auto const partial_result = find(target, mr, 0uz, partial_option);
-    if (not partial_result) {
-      return std::unexpected{partial_result.error()};
-    }
-    return *partial_result > 0 && mr.end_pos() == target.size();
+    auto const run_find = [&](unsigned int const opt) { return find(target, mr, 0uz, opt); };
+    auto const end_pos  = [&]() noexcept -> size_t { return mr.end_pos(); };
+    return dispatch_match(target, option, run_find, end_pos);
   }
 
   /**
@@ -2098,20 +2106,50 @@ struct context {
    * @return std::expected<std::vector<std::string_view>, std::string> 分割結果。区切りがなければ target 全体が 1 要素
    */
   auto split(std::string_view const target, unsigned int const option = 0) const -> std::expected<std::vector<std::string_view>, std::string> {
-    auto res  = std::vector<std::string_view>{};
-    auto last = 0uz;
-    auto range = find_all(target, option);
-    for (auto& mr : range) {
-      auto const start = mr.start_pos();
-      auto const end   = mr.end_pos();
+    if (not code) {
+      return std::unexpected{"Not compiled."};
+    }
+    auto* const md = detail::get_tls_match_data(code);
+    if (not md) {
+      return std::unexpected{"Match data allocation failed."};
+    }
+
+    auto res                           = std::vector<std::string_view>{};
+    auto last                          = 0uz;
+    auto search_pos                    = 0uz;
+    auto const application_option      = option;
+    auto iteration_options             = 0u;
+    while (true) {
+      auto const rc = find(target, md, search_pos, application_option | iteration_options);
+      if (not rc) {
+        return std::unexpected{rc.error()};
+      }
+      if (*rc <= 0) {
+        break;
+      }
+      auto const* const ovector = pcre2_get_ovector_pointer(md);
+      if (not ovector) {
+        return std::unexpected{"Split error: malformed match data ovector"};
+      }
+      auto const start = ovector[0];
+      auto const end   = ovector[1];
       if (not detail::valid_match_offsets(last, start, end, target.size())) {
         return std::unexpected{"Split error: invalid match offsets (e.g. \\K inside lookaround)"};
       }
       res.push_back(target.substr(last, start - last));
       last = end;
-    }
-    if (not range) {
-      return std::unexpected{std::string{range.error()}};
+
+      auto       next_pos     = PCRE2_SIZE{};
+      auto       next_options = uint32_t{};
+      auto const next_state   = detail::next_match(md, next_pos, next_options);
+      if (not next_state) {
+        return std::unexpected{next_state.error()};
+      }
+      if (not *next_state) {
+        break;
+      }
+      search_pos        = static_cast<size_t>(next_pos);
+      iteration_options = next_options;
     }
     res.push_back(target.substr(last));
     return res;
@@ -2125,8 +2163,19 @@ struct context {
    * @return std::expected<bool, std::string> 完全一致する場合はtrue
    */
   auto match(std::string_view const target, unsigned int const option = 0) const -> std::expected<bool, std::string> {
-    auto mr = match_result{*this};
-    return match(target, mr, option);
+    if (not code) {
+      return std::unexpected{"Not compiled."};
+    }
+    auto* const md = detail::get_tls_match_data(code);
+    if (not md) {
+      return std::unexpected{"Match data allocation failed."};
+    }
+    auto const run_find = [&](unsigned int const opt) { return find(target, md, 0uz, opt); };
+    auto const end_pos  = [&]() noexcept -> size_t {
+      auto const* const ovector = pcre2_get_ovector_pointer(md);
+      return ovector ? ovector[1] : 0uz;
+    };
+    return dispatch_match(target, option, run_find, end_pos);
   }
 
 #if PCREPP_HAS_GENERATOR
@@ -2754,9 +2803,7 @@ auto match(std::string_view const target, unsigned int const option = 0) -> std:
   if (not ctx_res) {
     return std::unexpected{ctx_res.error()};
   }
-  auto const* ctx_ptr = *ctx_res;
-  auto        mr      = match_result{*ctx_ptr};
-  return ctx_ptr->match(target, mr, option);
+  return (*ctx_res)->match(target, option);
 }
 
 /**
@@ -2836,9 +2883,7 @@ struct nttp_regex {
     if (not ctx_res) {
       return std::unexpected{ctx_res.error()};
     }
-    auto const* ctx_ptr = *ctx_res;
-    auto        mr      = match_result{*ctx_ptr};
-    return ctx_ptr->match(target, mr, option);
+    return (*ctx_res)->match(target, option);
   }
 
   /**
