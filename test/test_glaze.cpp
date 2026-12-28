@@ -85,6 +85,20 @@ struct glz::meta<WithDefaults> {
   );
 };
 
+struct WithStringDefaults {
+  std::string_view name = "fallback";
+  int count             = 7;
+};
+
+template <>
+struct glz::meta<WithStringDefaults> {
+  using type = WithStringDefaults;
+  static constexpr auto value = glz::object(
+    "name", &WithStringDefaults::name,
+    "count", &WithStringDefaults::count
+  );
+};
+
 TEST_CASE("Glaze integration: extract_as from match_result", "[glaze]") {
   auto ctx_res = pcrepp::context<>::create(
     R"((?<name>\w+) age (?<age>\d+) email (?<email>\S+) score (?<score>[\d.]+))"
@@ -235,6 +249,25 @@ TEST_CASE("Glaze integration: unmatched optional captures keep struct defaults",
     REQUIRE_FALSE(r.has_value());
     CHECK(r.error().find("port") != std::string_view::npos);
   }
+}
+
+TEST_CASE("Glaze integration: empty match and unset capture are distinguished", "[glaze]") {
+  auto ctx_res = pcrepp::context<>::create(R"((?<name>\w*)(?: count (?<count>\d*))?)");
+  REQUIRE(ctx_res.has_value());
+  auto mr = ctx_res->find("");
+  REQUIRE(mr.has_value());
+  REQUIRE(static_cast<bool>(*mr));
+
+  auto r = pcrepp::extract_as<WithStringDefaults>(*mr);
+  REQUIRE(r.has_value());
+  CHECK(r->name.empty());  // matched empty string overwrites the default
+  CHECK(r->count == 7);    // unset optional keeps the default
+}
+
+TEST_CASE("Glaze integration: find_all_as propagates parse failures", "[glaze][nttp]") {
+  auto const r = pcrepp::find_all_as<"(?<name>\\w+) age (?<age>\\w+)", Partial>("Alice age 25, Bob age bad");
+  REQUIRE_FALSE(r.has_value());
+  CHECK(r.error().find("age") != std::string_view::npos);
 }
 
 TEST_CASE("Glaze integration: numeric parse failures return unexpected", "[glaze]") {

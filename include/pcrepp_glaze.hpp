@@ -54,17 +54,17 @@ auto parse_field_value(std::string_view const sv) -> std::expected<FieldType, st
     if (sv == "false" || sv == "0") {
       return false;
     }
-    return std::unexpected{std::string{"invalid bool value: "} + std::string{sv}};
+    return std::unexpected{std::string{"invalid bool value: '"} + std::string{sv} + "'"};
   } else if constexpr (supported_integer_get_type<FieldType>) {
     if (auto const value = try_parse_integer<FieldType>(sv); value.has_value()) {
       return *value;
     }
-    return std::unexpected{std::string{"invalid integer value: "} + std::string{sv}};
+    return std::unexpected{std::string{"invalid integer value: '"} + std::string{sv} + "'"};
   } else if constexpr (std::same_as<FieldType, float> || std::same_as<FieldType, double>) {
     if (auto const value = try_parse_floating<FieldType>(sv); value.has_value()) {
       return *value;
     }
-    return std::unexpected{std::string{"invalid floating-point value: "} + std::string{sv}};
+    return std::unexpected{std::string{"invalid floating-point value: '"} + std::string{sv} + "'"};
   } else {
     static_assert(always_false<FieldType>,
                   "unsupported field type for pcrepp::extract_as. "
@@ -80,7 +80,12 @@ auto parse_field_value(std::string_view const sv) -> std::expected<FieldType, st
  * 名前付きキャプチャの名前と glaze のフィールド名を照合し、一致するものを代入する。
  * glz::opts でエラーハンドリングを制御:
  * - error_on_unknown_keys: regex の named capture が struct にない場合エラー
- * - error_on_missing_keys: struct field に対応する named capture がない場合エラー
+ * - error_on_missing_keys: struct field に対応する named capture がない、または
+ *   任意グループが未マッチ (`PCRE2_UNSET`) の場合エラー
+ *
+ * 全体未マッチの `match_result` は常に `unexpected{"no match"}` を返す。
+ * 未マッチの任意グループは `error_on_missing_keys` が無効ならフィールドのデフォルト値を保持する。
+ * 整数・浮動小数点・bool の変換失敗は `unexpected` を返す。
  *
  * @tparam T glaze::meta または glz::object で登録された集成体型
  * @tparam Opts glaze のオプション (デフォルト: glz::opts{})
