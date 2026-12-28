@@ -805,6 +805,11 @@ namespace detail {
     return cache.get(code);
   }
 
+  /// @brief デフォルト構築 std::string_view の nullptr を PCRE2 が拒否しないよう空文字リテラルへフォールバックする
+  inline auto to_pcre2_sptr(std::string_view const sv) noexcept -> PCRE2_SPTR8 {
+    return reinterpret_cast<PCRE2_SPTR8>(sv.data() ? sv.data() : "");
+  }
+
   /**
    * @brief pcre2_match() の負値エラーコードまたは 0 (ovector 不足) からエラーメッセージを生成する
    *
@@ -1553,7 +1558,7 @@ struct context {
 
     auto       ec = 0;
     auto       eo = PCRE2_SIZE{};
-    auto const c  = pcre2_compile(reinterpret_cast<PCRE2_SPTR8>(src.data()), src.size(), option, &ec, &eo, nullptr);
+    auto const c  = pcre2_compile(detail::to_pcre2_sptr(src), src.size(), option, &ec, &eo, nullptr);
     if (not c) {
       auto msg = std::array<PCRE2_UCHAR8, 256uz>{};
       pcre2_get_error_message(ec, msg.data(), msg.size());
@@ -1724,7 +1729,7 @@ struct context {
     if (start > target.size()) {
       return std::unexpected{"start offset exceeds target size"};
     }
-    auto const rc = pcre2_match(code, reinterpret_cast<PCRE2_SPTR8>(target.data()), target.size(), start, effective_match_options(option), data, match_ctx);
+    auto const rc = pcre2_match(code, detail::to_pcre2_sptr(target), target.size(), start, effective_match_options(option), data, match_ctx);
     if (rc > 0) {
       return rc;
     }
@@ -1857,7 +1862,7 @@ struct context {
     auto blen                          = outlen;
     auto constexpr overflow_retry_flag = PCRE2_SUBSTITUTE_OVERFLOW_LENGTH;
     auto const substitute_option       = effective_match_options(option | overflow_retry_flag);
-    auto const rc = pcre2_substitute(code, reinterpret_cast<PCRE2_SPTR8>(target.data()), target.size(), 0uz, substitute_option, nullptr, match_ctx, reinterpret_cast<PCRE2_SPTR8>(replacement.data()),
+    auto const rc = pcre2_substitute(code, detail::to_pcre2_sptr(target), target.size(), 0uz, substitute_option, nullptr, match_ctx, detail::to_pcre2_sptr(replacement),
                                      replacement.size(), reinterpret_cast<PCRE2_UCHAR8*>(buffer.data()), &blen);
     if (rc >= 0) {
       buffer.resize(blen);
@@ -1867,8 +1872,8 @@ struct context {
     auto fail_code = rc;
     if (rc == PCRE2_ERROR_NOMEMORY) {
       buffer.resize(blen);
-      auto const rc2 = pcre2_substitute(code, reinterpret_cast<PCRE2_SPTR8>(target.data()), target.size(), 0uz, substitute_option, nullptr, match_ctx,
-                                        reinterpret_cast<PCRE2_SPTR8>(replacement.data()), replacement.size(), reinterpret_cast<PCRE2_UCHAR8*>(buffer.data()), &blen);
+      auto const rc2 = pcre2_substitute(code, detail::to_pcre2_sptr(target), target.size(), 0uz, substitute_option, nullptr, match_ctx,
+                                        detail::to_pcre2_sptr(replacement), replacement.size(), reinterpret_cast<PCRE2_UCHAR8*>(buffer.data()), &blen);
       if (rc2 >= 0) {
         buffer.resize(blen);
         return buffer;
